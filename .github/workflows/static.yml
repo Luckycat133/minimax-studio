@@ -19,9 +19,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Set up Node for offline tests
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 22
       - name: Install test dependencies without browser downloads
@@ -31,14 +31,13 @@ jobs:
       - name: Verify locked server dependencies without running dependency scripts
         working-directory: server
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Test offline DOM workflows
-        run: npm run test:dom
-      - name: Test offline dialogue and multimodal contracts (no provider calls)
+      - name: Test offline dialogue, DOM and multimodal contracts
         run: npm test
       - name: Test loopback multimodal browser flows without provider calls
         run: |
           export CHROME_PATH="$(command -v google-chrome)"
           test -x "$CHROME_PATH"
+          npm run test:browser
           npm run test:browser:studio
           npm run test:browser:legacy
       - name: Test public artifact isolation
@@ -46,7 +45,7 @@ jobs:
       - name: Build allowlisted public files
         run: python3 scripts/build_pages.py
       - name: Upload artifact
-        uses: actions/upload-pages-artifact@v5
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
         with:
           path: _site
 
@@ -62,7 +61,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Setup Pages
-        uses: actions/configure-pages@v6
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5

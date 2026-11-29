@@ -114,7 +114,6 @@ IndexedDB. Automatic storage garbage collection is intentionally not provided.
 ```sh
 npm ci --ignore-scripts
 npm test
-npm run test:dom
 python3 -m unittest discover -s tests -v
 python3 scripts/build_pages.py
 python3 scripts/build_offline.py /new/path/preview.html

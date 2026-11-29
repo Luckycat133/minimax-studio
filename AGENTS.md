@@ -14,8 +14,8 @@ Read `README.md` and `.agents/SKILLS.md` before substantive work. Use the projec
 
 | Scope | Command |
 |---|---|
-| Node unit tests (dialogue, production, provider, voice server, backend client, controlled studio) | `npm test` |
-| jsdom DOM tests | `npm run test:dom` |
+| All `tests/*.test.mjs` files, including jsdom | `npm test` |
+| Voice workspace jsdom tests only | `npm run test:dom` |
 | Puppeteer voice-workspace browser flow | `npm run test:browser` |
 | Puppeteer legacy workbench loopback fixture | `npm run test:browser:legacy` |
 | Python packaging, offline build & creative tests | `python3 -m unittest discover -s tests -v` |

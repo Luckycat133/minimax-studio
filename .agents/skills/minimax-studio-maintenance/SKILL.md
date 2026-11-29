@@ -24,7 +24,7 @@ MiniMax generation.
 
 ## Build and test entry points
 
-- The table in [AGENTS.md](../../../AGENTS.md) lists the project commands. Use `npm test` for the unit suites and `npm run test:dom` for the voice workspace DOM tests.
+- The table in [AGENTS.md](../../../AGENTS.md) lists the project commands. Run `npm test` for all unit and DOM suites. For a focused voice workspace DOM check, use `npm run test:dom`.
 - For Chromium, use `npm run test:browser` for voice recording and standalone HTML, `npm run test:browser:legacy` for the legacy UI, and `npm run test:browser:studio` for the controlled multimodal service and its proxy recovery flow.
 - Start the voice workspace with `npm run dialogue`. Its loopback `/api/dialogue/*` service requires explicit enablement and a budget for live speech. Start the multimodal workbench with `npm run studio` for local fixtures. The historical `server/server.js` auth/works backend remains absent.
 - `npm run build` packages the exact `PUBLIC_FILES` allowlist in `scripts/build_pages.py` into a fresh `_site/`. Run `python3 -m unittest discover -s tests -v` after changing public assets, the standalone HTML builder or the creative helpers.
@@ -32,7 +32,7 @@ MiniMax generation.
 
 ## Verification & safety rules
 
-- **Synthetic / loopback first**: Run `npm test`, `npm run test:dom`,
+- **Synthetic / loopback first**: Run `npm test`,
   `npm run test:browser`, `npm run test:browser:legacy`, `npm run test:browser:studio`, and
   `python3 -m unittest discover -s tests -v` using synthetic WAV fixtures and
   loopback mocks. Never trigger live paid MiniMax requests unless explicitly

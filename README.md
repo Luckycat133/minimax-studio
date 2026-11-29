@@ -75,8 +75,8 @@ the key never goes in the frontend or a public deployment. See the
 | Command | Description |
 |---------|-------------|
 | `npm run dialogue` | Start loopback-only voice workspace server (`node server/dialogue-server.mjs`) |
-| `npm test` | Run the dialogue, production, provider, voice server, backend client and controlled studio unit suites |
-| `npm run test:dom` | Run jsdom DOM tests (`tests/dialogue.dom.test.mjs`) |
+| `npm test` | Run all Node test files matching `tests/*.test.mjs`, including the jsdom suite |
+| `npm run test:dom` | Run only the voice workspace jsdom suite for focused UI checks |
 | `npm run test:browser` | Run Puppeteer Chromium tests for the voice workspace (`tests/dialogue.browser.mjs`) |
 | `npm run test:browser:studio` | Run controlled studio and fault-recovery browser tests on loopback fixtures |
 | `npm run test:browser:legacy` | Run Puppeteer loopback fixture tests for the legacy workbench (`tests/legacy.browser.mjs`) |
