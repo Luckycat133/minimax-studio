@@ -90,6 +90,21 @@ test('workspace ZIP restores actual audio and review state without fabrication; 
   const corrupt=zip.slice();corrupt[60]^=1;assert.throws(()=>readStoredZip(corrupt));assert.throws(()=>readStoredZip(zip.slice(0,-1)));
 });
 
+test('shared audio still validates every take and every restored ZIP member', async () => {
+  const first = await attachTake(one(), 'L1', testWav());
+  const second = await attachTake(first.state, 'L1', first.bytes);
+  const assets = new Map([[first.take.asset_id, first.bytes]]);
+  const draft = {approvedOnly:false};
+  const output = await buildProductionExport(second.state, assets, draft);
+
+  // Same WAV length and duration, but this history member has different samples.
+  output.files[`takes/${second.take.take_id}.wav`] = testWav(600);
+  await assert.rejects(restoreProductionArchive(zipFiles(output.files)), /工作包音频校验失败/);
+
+  const altered = {...second.state, takes:[first.take, {...second.take, duration_ms:second.take.duration_ms + 1}]};
+  await assert.rejects(buildProductionExport(altered, assets, draft), /音频校验失败/);
+});
+
 test('export snapshots audio so concurrent project reset cannot create empty approved WAVs',async()=>{
   const result=await attachTake(one(),'L1',testWav()),assets=new Map([[result.take.asset_id,result.bytes]]),state=reviewTake(result.state,result.take.take_id,'approved',assets);
   const pending=buildProductionExport(state,assets);assets.clear();result.bytes.fill(0);const output=await pending;assert.equal(output.manifest.deliverable_complete,true);assert.deepEqual(output.files[output.manifest.lines[0].audio],testWav());

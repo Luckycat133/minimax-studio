@@ -2,10 +2,10 @@
   "origin": "Project-owned MiniMax Studio maintenance skill; existing tracked public entry updated against local source",
   "upstream_entry": "https://github.com/Luckycat133/minimax-studio/blob/e061f760ec5218d9c0985572c4c242559f4b31d7/.agents/skills/minimax-studio-maintenance/SKILL.md",
   "previous_entry_sha256": "2d3c72545073c8ce739517692e06944256a6175bfd9b48bdacfa435f692a5bef",
-  "local_change": "Route voice workspace and guarded speech service separately from legacy multimodal UI; retain legacy guidance on demand and avoid binary payload dumps.",
+  "local_change": "Route voice recording, controlled multimodal fixtures and legacy UI to their current commands; keep public packaging tied to the code allowlist.",
   "local_files_sha256": {
-    "SKILL.md": "f640a7004fb1896232616b591c48bed701a2d3634752fcdd6f6b59f3449bea77",
-    "references/legacy-media.md": "809fd2d7c6ab68676c29e7e12773db411259be2bb1936be0e2773eda4909605b"
+    "SKILL.md": "a550b380a7fa40645f803f7d10574b706048a13313fb6615c8a6db36b7644df0",
+    "references/legacy-media.md": "3346c7cb83e58cdea94c67c818fb522a1dbc843681c9bdd7ff0de06c678cef3f"
   },
   "verification": [
     "Current script names and source paths checked",

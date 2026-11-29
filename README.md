@@ -58,6 +58,8 @@ npm run build:offline
 python3 scripts/build_offline.py /new/path/MiniMax_Studio_Voice_Workspace.html
 ```
 
+The offline build requires a new output filename for each run.
+
 You can also download the standalone HTML and SHA-256 manifest from the
 [v0.3.0 Release](https://github.com/Luckycat133/minimax-studio/releases/tag/v0.3.0).
 This file supports the local-recording workflow but cannot call MiniMax.
@@ -73,9 +75,10 @@ the key never goes in the frontend or a public deployment. See the
 | Command | Description |
 |---------|-------------|
 | `npm run dialogue` | Start loopback-only voice workspace server (`node server/dialogue-server.mjs`) |
-| `npm test` | Run Node unit tests (`dialogue`, `production`, `dialogue-provider`, `dialogue-server`, `backend-api`) |
+| `npm test` | Run the dialogue, production, provider, voice server, backend client and controlled studio unit suites |
 | `npm run test:dom` | Run jsdom DOM tests (`tests/dialogue.dom.test.mjs`) |
 | `npm run test:browser` | Run Puppeteer Chromium tests for the voice workspace (`tests/dialogue.browser.mjs`) |
+| `npm run test:browser:studio` | Run controlled studio and fault-recovery browser tests on loopback fixtures |
 | `npm run test:browser:legacy` | Run Puppeteer loopback fixture tests for the legacy workbench (`tests/legacy.browser.mjs`) |
 | `npm run build` | Build allowlisted GitHub Pages artifact into `_site` (`python3 scripts/build_pages.py`) |
 | `npm run build:offline` | Build standalone offline voice-workspace HTML (`python3 scripts/build_offline.py`) |

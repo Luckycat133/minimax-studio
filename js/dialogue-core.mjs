@@ -164,10 +164,21 @@ export function exportFiles(project) {
     'README.txt': `MiniMax Studio · 离线台词交付样例\n项目：${project.title}\n\n此包没有任何音频，包括静音或占位 WAV。所有 ${project.lines.length} 条音频均缺失。\nmanifest.json 中 expected_filename 仅为未来文件约定；audio=null，deliverable_complete=false。\n同一 ID 的文本、角色、情绪或读音备注变化会产生新版本；重试预检不会新增版本。\nproject.json 包含完整历史，是无损源文件。CSV 是便于表格查看的当前版本；危险公式前缀会加单引号，重新导入可能保留该符号。\nCSV 按 ID 合并，不删除未列出的台词。JSON 导入则整体替换项目，请保留旧导出。\n音色尚未绑定，voice_id=null。读音和表演备注不会被宣称为已验证的 API 参数。\n\n${OFFLINE_PROVIDER.reason}\n禁止将此样例视为已通过音质、发音或真实模型成功率验证。\n`
   };
 }
+const crcTable = Uint32Array.from({length:256}, (_, byte) => {
+  let crc = byte;
+  for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+  return crc >>> 0;
+});
+
+export function crc32(bytes) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) crc = (crc >>> 8) ^ crcTable[(crc ^ byte) & 0xff];
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
 /** Deterministic uncompressed ZIP, UTF-8 names, CRC32; no external ZIP library. */
 export function zipFiles(files) {
   const encoder = new TextEncoder(), chunks = [], directory = []; let offset = 0;
-  const crc32 = data => { let crc = 0xffffffff; for (const byte of data) { crc ^= byte; for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1)); } return (crc ^ 0xffffffff) >>> 0; };
   for (const [name, content] of Object.entries(files)) {
     if (!/^(?:(?:audio|takes)\/)?[A-Za-z0-9_-]+\.[a-z0-9]+$/.test(name)) fail('ZIP 文件名不安全');
     if(typeof content!=='string' && !(content instanceof Uint8Array)) fail('ZIP 内容必须是文本或音频字节');

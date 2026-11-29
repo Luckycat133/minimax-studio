@@ -1,4 +1,4 @@
-import { parseProject, sampleProject, toCSV, validateId, MAX_INPUT_BYTES } from './dialogue-core.mjs';
+import { parseProject, sampleProject, toCSV, crc32, validateId, MAX_INPUT_BYTES } from './dialogue-core.mjs';
 
 export const VOICES = Object.freeze([
   ['male-qn-qingse','青涩青年'], ['male-qn-jingying','精英青年'], ['male-qn-daxuesheng','青年大学生'],
@@ -172,6 +172,15 @@ export function parseProduction(input) {
   });
   return sizeBound(state);
 }
+async function verifyTakeAudio(take, bytes, errorPrefix, verifiedAssets) {
+  const info = validateWav(bytes);
+  if (info.byte_length !== take.byte_length || info.duration_ms !== take.duration_ms) fail(errorPrefix + take.take_id);
+  // Export owns an immutable snapshot per asset. Restore must hash each independent ZIP member.
+  if (verifiedAssets?.has(take.asset_id)) return;
+  if (await audioDigest(bytes) !== take.sha256) fail(errorPrefix + take.take_id);
+  verifiedAssets?.add(take.asset_id);
+}
+
 export async function buildProductionExport(state,assets,options={}) {
   state=parseProduction(JSON.stringify(state));
   assets=new Map([...assets].map(([id,bytes])=>{if(!(bytes instanceof Uint8Array))fail('音频缓存类型无效');return[id,new Uint8Array(bytes)];}));
@@ -183,9 +192,7 @@ export async function buildProductionExport(state,assets,options={}) {
   const files={},verified=new Set();
   for (const take of state.takes) {
     const bytes=assets.get(take.asset_id); if (!bytes) continue;
-    const info=validateWav(bytes);
-    if (info.byte_length!==take.byte_length||info.duration_ms!==take.duration_ms||await audioDigest(bytes)!==take.sha256) fail(`音频校验失败：${take.take_id}`);
-    verified.add(take.asset_id);
+    await verifyTakeAudio(take, bytes, '音频校验失败：', verified);
     // Archive every take under an explicit history path, preserve redo/rejected evidence.
     files[`takes/${take.take_id}.wav`]=bytes;
   }
@@ -211,7 +218,6 @@ export function readStoredZip(bytes){
   const count=view.getUint16(end+10,true),directorySize=view.getUint32(end+12,true),directoryOffset=view.getUint32(end+16,true);
   if(count<1||count>2504||view.getUint16(end+8,true)!==count||directoryOffset+directorySize!==end)fail('ZIP 目录无效');
   const decoder=new TextDecoder('utf-8',{fatal:true}),files={};let at=directoryOffset,nextLocal=0;
-  const crc32=data=>{let crc=0xffffffff;for(const byte of data){crc^=byte;for(let bit=0;bit<8;bit++)crc=(crc>>>1)^(0xedb88320&-(crc&1));}return(crc^0xffffffff)>>>0;};
   for(let i=0;i<count;i++){
     if(at+46>end||view.getUint32(at,true)!==0x02014b50)fail('ZIP 目录被截断');
     const flags=view.getUint16(at+8,true),method=view.getUint16(at+10,true),crc=view.getUint32(at+16,true),size=view.getUint32(at+20,true),uncompressed=view.getUint32(at+24,true),nameLen=view.getUint16(at+28,true),extra=view.getUint16(at+30,true),comment=view.getUint16(at+32,true),local=view.getUint32(at+42,true);
@@ -230,7 +236,7 @@ export async function restoreProductionArchive(bytes){
   const state=parseProduction(decoder.decode(files['project.json'])),assets=new Map();let total=0;
   for(const take of state.takes){
     const data=files[`takes/${take.take_id}.wav`]??files[take.filename];if(!data)continue;
-    const info=validateWav(data);if(info.byte_length!==take.byte_length||info.duration_ms!==take.duration_ms||await audioDigest(data)!==take.sha256)fail(`工作包音频校验失败：${take.take_id}`);
+    await verifyTakeAudio(take, data, '工作包音频校验失败：');
     if(!assets.has(take.asset_id)){total+=data.length;if(total>100*1024*1024)fail('工作包独立录音超过 100 MiB，请拆分项目');assets.set(take.asset_id,data);}
   }
   return {state,assets};

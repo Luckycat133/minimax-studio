@@ -50,4 +50,15 @@ class OfflineBuildTests(unittest.TestCase):
             self.assertNotIn('\nexport ', parser.script)
             with self.assertRaises(FileExistsError): build_offline(target)
 
+    def test_dangling_output_link_does_not_create_its_target(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "unrelated.html"
+            output = Path(directory) / "offline.html"
+            output.symlink_to(target)
+            with self.assertRaises(FileExistsError):
+                build_offline(output)
+            self.assertTrue(output.is_symlink())
+            self.assertFalse(target.exists())
+
+
 if __name__ == '__main__': unittest.main()

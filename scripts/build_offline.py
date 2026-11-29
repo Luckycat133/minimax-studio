@@ -8,18 +8,15 @@ import sys
 ROOT = Path(__file__).resolve().parent.parent
 
 def build_offline(destination: Path) -> None:
-    if destination.exists():
-        raise FileExistsError(f"Refusing to overwrite: {destination}")
     html = (ROOT / "dialogue.html").read_text()
     css = "\n".join((ROOT / path).read_text() for path in ("css/styles.css", "css/dialogue.css"))
     modules = ["dialogue-core.mjs", "production-core.mjs", "production-storage.mjs", "production-queue.mjs"]
     module_code=[]
     for module in modules:
-        code=(ROOT / "js" / module).read_text()
-        code=re.sub(r"^import .*?;\n", "", code, flags=re.MULTILINE)
+        original = (ROOT / "js" / module).read_text()
+        code = re.sub(r"^import .*?;\n", "", original, flags=re.MULTILINE)
         code=re.sub(r"^export ", "", code, flags=re.MULTILINE)
         # Each module owns private names. Expose only its exports to the next module.
-        original=(ROOT / "js" / module).read_text()
         names=re.findall(r"^export (?:async )?(?:function|class|const) ([A-Za-z_][A-Za-z0-9_]*)", original, flags=re.MULTILINE)
         module_code.append("const {"+",".join(names)+"} = (() => {\n"+code+"\nreturn {"+",".join(names)+"};\n})();")
     core="\n".join(module_code)
@@ -36,7 +33,8 @@ def build_offline(destination: Path) -> None:
     html = html.replace('href="dialogue.html"', 'href=""')
     html = re.sub(r'    <a class="legacy-link".*?</a>', '    <div class="legacy-link">独立离线预览<small>不包含原实验界面的 API 调用</small></div>', html)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(html, encoding="utf-8")
+    with destination.open("x", encoding="utf-8") as output:
+        output.write(html)
 
 if __name__ == "__main__":
     target = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "dist" / "MiniMax_Studio_Offline.html"

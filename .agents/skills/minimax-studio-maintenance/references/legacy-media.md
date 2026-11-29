@@ -17,14 +17,15 @@ mock health response or stored key does not prove authenticated backend service.
   do not establish current model availability.
 
 The root and server dependency manifests exist, but the legacy `server/server.js`
-entrypoint remains absent. Root test/build scripts now serve the voice candidate;
-they are not proof of a recovered multimodal backend. Older missing-manifest
+entrypoint remains absent. The current fixture service (`npm run studio`) returns
+`minimax-studio-local` from `/api/health`. Older missing-manifest
 findings in `REPOSITORY_AUDIT.md` are historical.
 
 ## Verify without touching user data
 
-Inspect legacy `test_*.mjs` before execution: image/music buttons may trigger
-paid calls. Use fake credentials and intercepted browser requests. Cover only
+Run `npm run test:browser:legacy` for the isolated UI and `npm run test:browser:studio`
+for the controlled service and proxy recovery. Keep browser traffic on loopback
+and use synthetic credentials in tests. Cover only
 the affected behavior:
 
 1. Backend health versus unavailability and truthful Direct Mode indication.

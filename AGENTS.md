@@ -6,7 +6,7 @@ Read `README.md` and `.agents/SKILLS.md` before substantive work. Use the projec
 
 - **Voice-production workspace (active candidate)**: `dialogue.html`, `css/dialogue.css`, `js/dialogue.mjs`, `js/dialogue-core.mjs`, `js/production-core.mjs`, `js/production-storage.mjs`, `js/production-queue.mjs`.
 - **Loopback speech service**: `server/dialogue-server.mjs` and `server/dialogue-provider.mjs` (`/api/dialogue/*`, generation disabled by default; requires explicit local enablement and budget for live speech).
-- **Packaging scripts**: `scripts/build_pages.py` (fail-closed 17-file public allowlist into fresh `_site/`) and `scripts/build_offline.py` (standalone offline voice-workspace HTML).
+- **Packaging scripts**: `scripts/build_pages.py` (explicit public allowlist into fresh `_site/`) and `scripts/build_offline.py` (standalone offline voice-workspace HTML).
 - **Legacy multimodal workbench (maintenance mode)**: `index.html`, `js/app.js`, `js/api.js`, `js/backend-api.js`, `js/models.js`, `js/templates.js`. The zero-quota `server/studio-server.mjs` runs this UI with local fixtures. Legacy `server/server.js` auth/works and the separate `/api/dialogue/*` are not part of the new controlled contract.
 - **Safety boundary**: Never trigger live paid MiniMax API calls or expose real API keys (`server/.env`, `minimax_api_key`, `server/data/minimax.db`) unless explicitly authorized.
 
@@ -14,7 +14,7 @@ Read `README.md` and `.agents/SKILLS.md` before substantive work. Use the projec
 
 | Scope | Command |
 |---|---|
-| Node unit tests (dialogue, production, provider, server, legacy backend client) | `npm test` |
+| Node unit tests (dialogue, production, provider, voice server, backend client, controlled studio) | `npm test` |
 | jsdom DOM tests | `npm run test:dom` |
 | Puppeteer voice-workspace browser flow | `npm run test:browser` |
 | Puppeteer legacy workbench loopback fixture | `npm run test:browser:legacy` |

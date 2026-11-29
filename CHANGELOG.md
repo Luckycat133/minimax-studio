@@ -10,6 +10,11 @@ at `0.1.0`.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-11-29
+
+- Audio archives reuse the checksum of each shared recording on export and verify each archived file on restore. Direct and backend generation now share the same result renderer.
+- The standalone HTML builder creates its output exclusively, including when a dangling symlink or another simultaneous build occupies the destination.
+
 ## [0.3.1] - 2026-11-28
 
 - Classify proxy 429/502/504 errors even when their bodies are HTML; bound read-only retries and preserve ambiguous submissions for explicit recovery.

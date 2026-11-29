@@ -22,35 +22,18 @@ contains two strictly separated surfaces:
 A skill or documentation update does not activate deployment or authorize paid
 MiniMax generation.
 
-## Verified source boundary (2026-11-22; recheck on use)
+## Build and test entry points
 
-- **Root `package.json`** declares dev tooling (`puppeteer`, `jsdom`,
-  `fake-indexeddb`) and runnable scripts:
-  - `npm run dialogue` -> `node server/dialogue-server.mjs` (loopback-only voice workspace & `/api/dialogue/*` routes; generation disabled by default)
-  - `npm test` -> `node --test tests/dialogue.test.mjs tests/production.test.mjs tests/dialogue-provider.test.mjs tests/dialogue-server.test.mjs tests/backend-api.test.mjs`
-  - `npm run test:dom` -> `node --test tests/dialogue.dom.test.mjs`
-  - `npm run test:browser` -> `node tests/dialogue.browser.mjs` (Puppeteer Chromium voice-workspace flow)
-  - `npm run test:browser:legacy` -> `node tests/legacy.browser.mjs` (Puppeteer loopback fixture for legacy workbench)
-  - `npm run build` -> `python3 scripts/build_pages.py` (fail-closed 17-file public allowlist into fresh `_site/`)
-  - `npm run build:offline` -> `python3 scripts/build_offline.py` (standalone offline HTML bundle for local-recording workflow)
-- **Python unit tests**: `python3 -m unittest discover -s tests -v` covers
-  `tests/test_pages_build.py`, `tests/test_offline_build.py`, and
-  `tests/test_creative_*.py`.
-- **`server/`**: `server/dialogue-server.mjs` and `server/dialogue-provider.mjs`
-  implement the guarded `/api/dialogue/*` loopback service (no `.env` loading,
-  strict `LOCAL_CSP`, 24 KiB JSON limit, explicit budget/enablement required for
-  live speech). `server/package.json` exists, while the legacy `server/server.js`
-  multimodal backend remains absent; never conflate `/api/dialogue/*` with a
-  recovered legacy `/api/health` (`minimax-studio-backend`) server.
-- **GitHub Pages publication boundary**: `scripts/build_pages.py` packages only
-  the 17 explicitly allowlisted files in `PUBLIC_FILES` and refuses to overwrite
-  an existing `_site` directory or follow symlinks. Any new public asset must be
-  deliberately added to `PUBLIC_FILES` and verified with `tests/test_pages_build.py`.
+- The table in [AGENTS.md](../../../AGENTS.md) lists the project commands. Use `npm test` for the unit suites and `npm run test:dom` for the voice workspace DOM tests.
+- For Chromium, use `npm run test:browser` for voice recording and standalone HTML, `npm run test:browser:legacy` for the legacy UI, and `npm run test:browser:studio` for the controlled multimodal service and its proxy recovery flow.
+- Start the voice workspace with `npm run dialogue`. Its loopback `/api/dialogue/*` service requires explicit enablement and a budget for live speech. Start the multimodal workbench with `npm run studio` for local fixtures. The historical `server/server.js` auth/works backend remains absent.
+- `npm run build` packages the exact `PUBLIC_FILES` allowlist in `scripts/build_pages.py` into a fresh `_site/`. Run `python3 -m unittest discover -s tests -v` after changing public assets, the standalone HTML builder or the creative helpers.
+- `npm run build:offline` creates the standalone HTML. To select another fresh filename, run `python3 scripts/build_offline.py <output.html>`.
 
 ## Verification & safety rules
 
 - **Synthetic / loopback first**: Run `npm test`, `npm run test:dom`,
-  `npm run test:browser`, `npm run test:browser:legacy`, and
+  `npm run test:browser`, `npm run test:browser:legacy`, `npm run test:browser:studio`, and
   `python3 -m unittest discover -s tests -v` using synthetic WAV fixtures and
   loopback mocks. Never trigger live paid MiniMax requests unless explicitly
   authorized for that scope and cost.

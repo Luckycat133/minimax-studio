@@ -826,22 +826,13 @@ class App {
         await this.loadQuota();
       }
 
-      if (this.directMode) {
-        if (result.success === false) {
-          this.renderError(result.error);
-          Utils.showToast(result.error || '生成失败', 'error');
-        } else {
-          this.renderDirectResult(result, params);
-          Utils.showToast('生成成功！', 'success');
-        }
-      } else if (result.success) {
-        const resultData = result.data;
+      const succeeded = this.directMode ? result.success !== false : result.success;
+      if (succeeded) {
+        const resultData = this.directMode ? result : result.data;
         this.renderResult(resultData, params);
-
-        if (this.user) {
+        if (!this.directMode && this.user) {
           await this.saveWorkToBackend(params, resultData);
         }
-
         Utils.showToast('生成成功！', 'success');
       } else {
         this.renderError(result.error);
@@ -957,25 +948,6 @@ class App {
     }
   }
 
-  renderDirectResult(result, params) {
-    this.resultEmpty.style.display = 'none';
-    this.resultContent.style.display = 'block';
-    this.revokeBlobUrls();
-
-    switch (this.currentModel) {
-      case 'image':
-        this.renderImageResult(result, params);
-        break;
-      case 'speech':
-      case 'music':
-        this.renderAudioResult(result, params);
-        break;
-      case 'lyrics':
-        this.renderLyricsResult(result);
-        break;
-    }
-  }
-
   async saveWorkToBackend(params, result) {
     if (this.directMode) return;
     try {
@@ -1015,7 +987,7 @@ class App {
         break;
       case 'speech':
       case 'music':
-        this.renderAudioResult(result, params,this.currentModel,verifiedAudio);
+        this.renderAudioResult(result, params, this.currentModel, verifiedAudio);
         break;
       case 'lyrics':
         this.renderLyricsResult(result);
