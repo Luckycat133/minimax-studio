@@ -2,7 +2,7 @@ name: Deploy static content to Pages
 
 on:
   push:
-    branches: [main]
+    branches: [main, chore/refactor-redundancy-minimax-studio-20261128-992cf1e]
   pull_request:
     branches: [main]
   workflow_dispatch:
