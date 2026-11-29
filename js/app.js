@@ -11,6 +11,8 @@ class App {
     this.quota = null;
     this._blobUrls = [];
     this._authMode = 'login';
+    this._worksType = '';
+    this._worksQuery = '';
     this.directMode = false;
     this.modeReady = false;
     this.backendReady = false;
@@ -292,6 +294,8 @@ class App {
   showAuthModal() {
     if (!this.authModal) return;
     this._authMode = 'login';
+    this._worksType = '';
+    this._worksQuery = '';
     this.updateAuthModalUI();
     this.authModal.classList.add('open');
   }
@@ -449,31 +453,38 @@ class App {
 
     try {
       const result = await backendApi.getWorks({ limit: 50 });
-      this.renderWorksList(result.data.works);
+      this._allWorks = result.data.works;
+      this.renderWorksList();
     } catch (error) {
       worksContent.innerHTML = `<div class="error-message">${Utils.sanitizeHtml(error.message)}</div>`;
     }
   }
 
-  renderWorksList(works) {
-    document.getElementById('works-content').innerHTML = Templates.worksList(works);
-    this._allWorks = works;
+  renderWorksList() {
+    if (!document.getElementById('works-list')) {
+      document.getElementById('works-content').innerHTML = Templates.worksList([]);
+    }
+    const type = this._worksType || '';
+    const query = this._worksQuery || '';
+    const q = query.toLowerCase();
+    const filtered = (this._allWorks || []).filter(work =>
+      (!type || work.work_type === type) &&
+      (!q || [work.title, work.prompt].some(value =>
+        typeof value === 'string' && value.toLowerCase().includes(q)))
+    );
+    document.getElementById('works-type-filter').value = type;
+    document.getElementById('works-search').value = query;
+    document.getElementById('works-list').innerHTML = Templates.worksItems(filtered);
   }
 
-  async filterWorks(type) {
-    if (!this._allWorks) return;
-    const filtered = type ? this._allWorks.filter(w => w.work_type === type) : this._allWorks;
-    this.renderWorksList(filtered);
+  filterWorks(type) {
+    this._worksType = type;
+    this.renderWorksList();
   }
 
   searchWorks(query) {
-    if (!this._allWorks) return;
-    const q = query.toLowerCase();
-    const filtered = this._allWorks.filter(w =>
-      (w.title && w.title.toLowerCase().includes(q)) ||
-      (w.prompt && w.prompt.toLowerCase().includes(q))
-    );
-    this.renderWorksList(filtered);
+    this._worksQuery = query;
+    this.renderWorksList();
   }
 
   async viewWork(id) {
@@ -498,7 +509,7 @@ class App {
       if (this._allWorks) {
         const work = this._allWorks.find(w => String(w.id) === id);
         if (work) work.is_favorite = isFavorite;
-        this.renderWorksList(this._allWorks);
+        this.renderWorksList();
       }
       Utils.showToast(isFavorite ? '已收藏' : '已取消收藏', 'success');
     } catch (error) {
@@ -541,7 +552,7 @@ class App {
       await backendApi.deleteWork(id);
       Utils.showToast('作品已删除', 'success');
       this._allWorks = this._allWorks.filter(w => String(w.id) !== id);
-      this.renderWorksList(this._allWorks);
+      this.renderWorksList();
     } catch (error) {
       Utils.showToast(error.message, 'error');
     }

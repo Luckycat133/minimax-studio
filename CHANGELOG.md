@@ -10,6 +10,13 @@ at `0.1.0`.
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-11-29
+
+- Omit missing or invalid creation dates instead of displaying `Invalid Date`.
+- Legacy My Works now combines type and text filters against the complete fetched collection. Clearing filters restores all remaining works, including entries without a title or prompt.
+- Filtering updates only gallery items, preserving input focus and usable controls even when no works match. Favorite, delete, and reopening the gallery retain active filters while refreshing the source on fetch.
+- Add loopback Chromium and jsdom regressions for continuous typing, combined/empty filters, favorite/delete, failed updates, and refreshed/empty collections. These checks do not restore or validate the missing historical works backend.
+
 ## [0.3.2] - 2026-11-29
 
 - Audio archives reuse the checksum of each shared recording on export and verify each archived file on restore. Direct and backend generation now share the same result renderer.

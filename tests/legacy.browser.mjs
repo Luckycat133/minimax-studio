@@ -18,7 +18,10 @@ const quota = { image: { used: 0, limit: 1 }, speech: { used: 0, limit: 1 }, mus
 const works = [
   { id: 1, title: '历史语音', work_type: 'speech', result_data: audio, params: { audio_format: 'wav' } },
   { id: 2, title: '历史音乐', work_type: 'music', result_url: '/fixture.wav', params: { audio_format: 'wav' } },
-  { id: 3, title: '损坏的音频', work_type: 'music', result_data: '0z', params: { audio_format: 'wav' } }
+  { id: 3, title: '损坏的音频', work_type: 'music', result_data: '0z', params: { audio_format: 'wav' } },
+  { id: 4, title: 'Gallery cloud', work_type: 'image' },
+  { id: 5, prompt: 'Gallery cloud music', work_type: 'music' },
+  { id: 6, work_type: 'lyrics' }
 ];
 const calls = [];
 let health = 'html';
@@ -43,6 +46,16 @@ const server = createServer(async (req, res) => {
   if (pathname === '/api/generate/quota') return data(res, quota);
   if (pathname === '/api/works') return data(res, { works });
   const work = works.find(item => pathname === `/api/works/${item.id}`);
+  if (work && req.method === 'PUT') {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    Object.assign(work, JSON.parse(body));
+    return data(res, work);
+  }
+  if (work && req.method === 'DELETE') {
+    works.splice(works.indexOf(work), 1);
+    return data(res, {});
+  }
   if (work) return data(res, work);
   if (pathname === '/fixture.wav') return res.writeHead(200, { 'Content-Type': 'audio/wav' }).end(fixture);
   if (pathname === '/v1/slow') return res.writeHead(200, { 'Content-Type': 'application/json' }).write('{');
@@ -238,6 +251,83 @@ try {
   }
   assert.ok(calls.some(call => call.pathname === '/api/works/1' && call.authorization === 'Bearer fixture-login'));
   passed('identified backend routes to sign-in; historical WAV and URL audio open through My Works; invalid hex fails visibly');
+  async function openGallery() {
+    await page.click('#user-menu-toggle');
+    await page.waitForFunction(() => {
+      const item = document.querySelector('#my-works-btn');
+      const rect = item.getBoundingClientRect();
+      return item.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    });
+    await page.click('#my-works-btn');
+    await page.waitForSelector('#works-search');
+  }
+  const visibleWorkIds = () => page.$$eval('#works-list .work-item', items => items.map(item => Number(item.dataset.id)));
+  async function searchGallery(query) {
+    await page.click('#works-search');
+    await page.$eval('#works-search', input => input.select());
+    await page.keyboard.press('Backspace');
+    await page.type('#works-search', query, { delay: 10 });
+    assert.equal(await page.$eval('#works-search', input => input.value), query);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'works-search');
+  }
+  await openGallery();
+  assert.deepEqual(await visibleWorkIds(), [1, 2, 3, 4, 5, 6]);
+  await page.select('#works-type-filter', 'music');
+  assert.equal(await page.$eval('#works-type-filter', input => input.value), 'music');
+  assert.deepEqual(await visibleWorkIds(), [2, 3, 5]);
+  await searchGallery('Gallery');
+  assert.deepEqual(await visibleWorkIds(), [5]);
+  await page.select('#works-type-filter', '');
+  assert.deepEqual(await visibleWorkIds(), [4, 5]);
+  await page.select('#works-type-filter', 'image');
+  assert.deepEqual(await visibleWorkIds(), [4]);
+  await searchGallery('no matching work');
+  assert.deepEqual(await visibleWorkIds(), []);
+  assert.match(await page.$eval('#works-list', element => element.textContent), /暂无作品/);
+  await searchGallery('');
+  assert.deepEqual(await visibleWorkIds(), [4]);
+  await page.select('#works-type-filter', '');
+  assert.deepEqual(await visibleWorkIds(), [1, 2, 3, 4, 5, 6]);
+  assert.equal(await page.$eval('[data-id="6"] .work-title', element => element.textContent), '未命名');
+  passed('Gallery combines type and query, keeps input focus through continuous typing and empty results, and restores unnamed works when cleared');
+
+  await page.select('#works-type-filter', 'music');
+  await searchGallery('gallery');
+  await page.click('[data-id="5"] [data-work-action="favorite"]');
+  await page.waitForSelector('[data-id="5"] .work-favorite-badge');
+  assert.deepEqual(await visibleWorkIds(), [5]);
+  assert.equal(await page.$eval('#works-type-filter', input => input.value), 'music');
+  assert.equal(await page.$eval('#works-search', input => input.value), 'gallery');
+  await page.click('[data-id="5"] [data-work-action="favorite"]');
+  await page.waitForSelector('[data-id="5"] .work-favorite-badge', { hidden: true });
+  page.once('dialog', dialog => dialog.accept());
+  await page.click('[data-id="5"] [data-work-action="delete"]');
+  await page.waitForSelector('[data-id="5"]', { hidden: true });
+  assert.deepEqual(await visibleWorkIds(), []);
+  assert.equal(await page.$eval('#works-type-filter', input => input.value), 'music');
+  assert.equal(await page.$eval('#works-search', input => input.value), 'gallery');
+  await searchGallery('');
+  assert.deepEqual(await visibleWorkIds(), [2, 3]);
+  await page.select('#works-type-filter', '');
+  assert.deepEqual(await visibleWorkIds(), [1, 2, 3, 4, 6]);
+  passed('Gallery favorite/unfavorite and confirmed delete preserve filters and retain unrelated source works');
+
+  await page.select('#works-type-filter', 'music');
+  await searchGallery('gallery');
+  await page.click('#works-modal-close');
+  works.push({ id: 7, title: 'Gallery refreshed', work_type: 'music' });
+  await openGallery();
+  assert.deepEqual(await visibleWorkIds(), [7]);
+  assert.equal(await page.$eval('#works-type-filter', input => input.value), 'music');
+  assert.equal(await page.$eval('#works-search', input => input.value), 'gallery');
+  await page.click('#works-modal-close');
+  works.splice(0);
+  await openGallery();
+  await searchGallery('');
+  await page.select('#works-type-filter', '');
+  assert.deepEqual(await visibleWorkIds(), []);
+  assert.match(await page.$eval('#works-list', element => element.textContent), /暂无作品/);
+  passed('Gallery reopening refreshes source works under the current filters and an empty collection retains usable controls');
   assert.deepEqual(report.pageErrors, []);
   assert.deepEqual(report.unexpectedRequests, []);
   report.passed = true;

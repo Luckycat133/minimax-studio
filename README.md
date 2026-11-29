@@ -38,6 +38,13 @@ The controlled service deliberately does not restore the historical
 from the voice service's `/api/dialogue/*` routes.
 [Legacy fixture acceptance](docs/LEGACY_RETRY_AUTH_ACCEPTANCE.md).
 
+In the legacy auth/works integration, **我的作品** combines type and text filters.
+Typing keeps focus; empty results retain the controls so you can clear a filter.
+Favorite and delete preserve both filters, and reopening fetches fresh works under
+those same conditions. These v0.3.3 gallery behaviors are verified with the
+loopback fixture; the controlled local workbench still does not provide the
+historical works backend.
+
 ## Start the voice workspace
 
 With Node 20+, no runtime installation or credentials:

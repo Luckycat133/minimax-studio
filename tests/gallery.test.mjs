@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+import { JSDOM } from 'jsdom';
+
+const sources = ['utils.js', 'templates.js', 'app.js'].map(file =>
+  readFileSync(new URL(`../js/${file}`, import.meta.url), 'utf8')).join('\n');
+
+function gallery(works) {
+  const dom = new JSDOM('<div id="works-modal"><div id="works-content"></div></div>');
+  const document = dom.window.document;
+  const notices = [];
+  const backend = { getWorks: async () => ({ data: { works } }) };
+  const App = runInNewContext(`${sources}\nUtils.showToast = (...args) => notices.push(args);\nApp`, {
+    document: {
+      addEventListener() {},
+      createElement: document.createElement.bind(document),
+      getElementById: document.getElementById.bind(document)
+    },
+    backendApi: backend, notices, confirm: () => true
+  });
+  const app = Object.create(App.prototype);
+  Object.assign(app, { user: {}, worksModal: document.querySelector('#works-modal') });
+  const ids = () => [...document.querySelectorAll('.work-item')].map(node => node.dataset.id);
+  return { app, backend, document, notices, ids, close: () => dom.window.close() };
+}
+
+const works = [
+  { id: 1, work_type: 'image', title: 'Cloud image', created_at: '2026-11-29T12:00:00Z' },
+  { id: 2, work_type: 'music', prompt: 'Cloud song', created_at: 'invalid' },
+  { id: 3, work_type: 'music' }
+];
+
+test('gallery composes filters without replacing controls or narrowing its source', async t => {
+  const fixture = gallery(structuredClone(works));
+  t.after(fixture.close);
+  const { app, document, ids } = fixture;
+  await app.showWorksModal();
+  assert.doesNotMatch(document.querySelector('#works-list').textContent, /Invalid Date/);
+  assert.match(document.querySelector('[data-id="1"] .work-meta').textContent, /2026/);
+  const search = document.querySelector('#works-search');
+  const type = document.querySelector('#works-type-filter');
+  app.filterWorks('music');
+  app.searchWorks('CLOUD');
+  assert.deepEqual(ids(), ['2']);
+  assert.equal(app._allWorks.length, 3);
+  assert.equal(document.querySelector('#works-search'), search);
+  assert.equal(document.querySelector('#works-type-filter'), type);
+  app.searchWorks('absent');
+  assert.deepEqual(ids(), []);
+  app.searchWorks('');
+  assert.deepEqual(ids(), ['2', '3']);
+  app.filterWorks('');
+  assert.deepEqual(ids(), ['1', '2', '3']);
+});
+
+test('failed favorite and delete leave the source and active filters intact', async t => {
+  const fixture = gallery(structuredClone(works));
+  t.after(fixture.close);
+  const { app, backend, ids, notices, document } = fixture;
+  await app.showWorksModal();
+  app.filterWorks('music');
+  app.searchWorks('cloud');
+  const before = JSON.stringify(app._allWorks);
+  const fail = async () => { throw new Error('fixture write rejected'); };
+  backend.updateWork = fail;
+  backend.deleteWork = fail;
+  await app.toggleFavorite('2', true);
+  await app.deleteWork('2');
+  assert.equal(JSON.stringify(app._allWorks), before);
+  assert.deepEqual(ids(), ['2']);
+  assert.equal(document.querySelector('#works-type-filter').value, 'music');
+  assert.equal(document.querySelector('#works-search').value, 'cloud');
+  assert.deepEqual(notices.map(notice => Array.from(notice)), [
+    ['fixture write rejected', 'error'], ['fixture write rejected', 'error']
+  ]);
+});
+
+test('empty fetches and refreshed works preserve controls and active filters', async t => {
+  const fixture = gallery([]);
+  t.after(fixture.close);
+  const { app, backend, document, ids } = fixture;
+  await app.showWorksModal();
+  assert.ok(document.querySelector('#works-search'));
+  assert.ok(document.querySelector('#works-type-filter'));
+  app.filterWorks('music');
+  app.searchWorks('cloud');
+  backend.getWorks = async () => ({ data: { works: structuredClone(works) } });
+  await app.showWorksModal();
+  assert.deepEqual(ids(), ['2']);
+  assert.equal(document.querySelector('#works-type-filter').value, 'music');
+  assert.equal(document.querySelector('#works-search').value, 'cloud');
+});

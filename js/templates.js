@@ -1,3 +1,5 @@
+const WORK_TYPE_LABELS = { image: '图片', speech: '语音', music: '音乐', lyrics: '歌词', chat: '对话' };
+
 class Templates {
   static quotaDisplay(quota) {
     if (!quota) return '';
@@ -179,6 +181,19 @@ class Templates {
   }
 
   static worksList(works) {
+    return `
+      <div class="works-filter">
+        <select id="works-type-filter" onchange="app.filterWorks(this.value)">
+          <option value="">全部类型</option>
+          ${Object.entries(WORK_TYPE_LABELS).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}
+        </select>
+        <input type="text" id="works-search" placeholder="搜索作品..." oninput="app.searchWorks(this.value)">
+      </div>
+      <div class="works-list" id="works-list">${Templates.worksItems(works)}</div>
+    `;
+  }
+
+  static worksItems(works) {
     if (!works || works.length === 0) {
       return `
         <div class="works-empty">
@@ -189,25 +204,15 @@ class Templates {
     }
 
     const typeIcons = { image: '🎨', speech: '🎙️', music: '🎵', lyrics: '✍️', chat: '💬' };
-    const typeLabels = { image: '图片', speech: '语音', music: '音乐', lyrics: '歌词', chat: '对话' };
-
     return `
-      <div class="works-filter">
-        <select id="works-type-filter" onchange="app.filterWorks(this.value)">
-          <option value="">全部类型</option>
-          ${Object.entries(typeLabels).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}
-        </select>
-        <input type="text" id="works-search" placeholder="搜索作品..." oninput="app.searchWorks(this.value)">
-      </div>
-      <div class="works-list" id="works-list">
         ${works.map(work => `
           <div class="work-item" data-id="${encodeURIComponent(work.id)}">
             <div class="work-icon">${Object.hasOwn(typeIcons, work.work_type) ? typeIcons[work.work_type] : '📄'}</div>
             <div class="work-info">
               <div class="work-title">${Utils.sanitizeHtml(work.title || (work.prompt ? work.prompt.substring(0, 50) : '未命名'))}</div>
               <div class="work-meta">
-                <span>${Utils.sanitizeHtml(Object.hasOwn(typeLabels, work.work_type) ? typeLabels[work.work_type] : work.work_type)}</span>
-                <span>${new Date(work.created_at).toLocaleDateString('zh-CN')}</span>
+                <span>${Utils.sanitizeHtml(Object.hasOwn(WORK_TYPE_LABELS, work.work_type) ? WORK_TYPE_LABELS[work.work_type] : work.work_type)}</span>
+                ${work.created_at != null && Number.isFinite(new Date(work.created_at).getTime()) ? `<span>${new Date(work.created_at).toLocaleDateString('zh-CN')}</span>` : ''}
                 ${work.is_favorite ? '<span class="work-favorite-badge">⭐ 收藏</span>' : ''}
               </div>
             </div>
@@ -218,7 +223,6 @@ class Templates {
             </div>
           </div>
         `).join('')}
-      </div>
     `;
   }
 
