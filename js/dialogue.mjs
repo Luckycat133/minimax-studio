@@ -1,4 +1,4 @@
-import { createProduction, parseProduction, syncProject, assignVoice, fingerprint, buildSpeechRequest, attachTake, getLineState, reviewTake, buildProductionExport, validateWav, audioDigest, restoreProductionArchive, VOICES, EMOTIONS } from './production-core.mjs';
+import { createProduction, parseProduction, syncProject, assignVoice, fingerprint, buildSpeechRequest, attachTake, getLineState, getProductionLineStates, reviewTake, buildProductionExport, validateWav, audioDigest, restoreProductionArchive, VOICES, EMOTIONS } from './production-core.mjs';
 import { AudioStore } from './production-storage.mjs';
 import { ProductionQueue } from './production-queue.mjs';
 import { sampleProject, parseCSV, parseProject, mergeRows, editLine, checkLine, currentFilename, exportFiles, zipFiles, MAX_INPUT_BYTES } from './dialogue-core.mjs';
@@ -38,20 +38,20 @@ function persist() {
   } catch { $('storage-status').textContent = '浏览器保存失败：本次内容仍在内存中，请立即另存项目 JSON'; }
 }
 function confirmDiscard() { return !dirty || window.confirm('当前台词有未保存的修改。放弃这些修改并继续？'); }
-function renderList() {
+function renderList(states = getProductionLineStates(production, assets)) {
   const query = $('search').value.trim().toLowerCase(), filter = $('filter').value;
-  const lines = project.lines.filter(line => (!query || `${line.line_id} ${line.character} ${line.text}`.toLowerCase().includes(query)) && (filter === 'all' || (filter === 'modified' && line.revision > 1) || (filter === 'unchecked' && !line.checks) || (filter === 'checked' && line.checks) || getLineState(production,line.line_id,assets).status === filter));
+  const lines = states.filter(({line, status}) => (!query || `${line.line_id} ${line.character} ${line.text}`.toLowerCase().includes(query)) && (filter === 'all' || (filter === 'modified' && line.revision > 1) || (filter === 'unchecked' && !line.checks) || (filter === 'checked' && line.checks) || status === filter));
   $('visible-count').textContent = `${lines.length} / ${project.lines.length} 条`;
   $('line-list').replaceChildren();
   if (!lines.length) $('line-list').append(node('p', 'empty-list', '没有符合筛选条件的台词。清空搜索或切换筛选。'));
-  for (const line of lines) {
+  for (const {line, status} of lines) {
     const button = node('button', `line-row${line.line_id === selectedId ? ' selected' : ''}`);
     button.type = 'button'; button.dataset.lineId = line.line_id;
     button.setAttribute('aria-label', `${line.line_id} ${line.character} ${line.text}`);
     button.setAttribute('aria-pressed', String(line.line_id === selectedId));
     const meta = node('div', 'line-meta'); meta.append(node('strong', '', line.line_id), node('span', '', line.character));
     const badges = node('div', 'line-badges'); badges.append(node('span', line.checks ? 'checked' : '', line.checks ? '结构已预检' : '待预检'), node('span', line.revision > 1 ? 'revised' : '', `v${String(line.revision).padStart(3, '0')}${line.revision > 1 ? ' · 已修改' : ''}`));
-    const state = getLineState(production,line.line_id,assets); badges.append(node('span', state.status==='approved'?'approved':state.status==='stale'?'stale':'review', statusLabel(state.status)));
+    badges.append(node('span', status==='approved'?'approved':status==='stale'?'stale':'review', statusLabel(status)));
     button.append(meta, node('div', 'line-text', line.text), badges);
     button.addEventListener('click', () => { if (line.line_id !== selectedId && confirmDiscard()) { selectedId = line.line_id; renderList(); renderEditor(); } });
     $('line-list').append(button);
@@ -83,11 +83,11 @@ function renderEditor() {
     $('history-list').append(entry);
   }
 }
-function renderSummary() {
+function renderSummary(states) {
   $('project-title').textContent = project.title; $('count-total').textContent = project.lines.length;
   $('count-modified').textContent = project.lines.filter(line => line.revision > 1).length;
   $('count-checked').textContent = `${project.lines.filter(line => line.checks).length} 条已预检`;
-  const approved=project.lines.filter(line=>getLineState(production,line.line_id,assets).status==='approved').length;
+  const approved = states.filter(item => item.status === 'approved').length;
   $('count-approved').textContent=approved; $('count-missing').textContent=project.lines.length-approved;
   const roles = new Map(); project.lines.forEach(line => roles.set(line.character, (roles.get(line.character) || 0) + 1));
   $('role-count').textContent = roles.size; $('role-list').replaceChildren();
@@ -98,7 +98,12 @@ function renderSummary() {
     item.tabIndex=0; item.setAttribute('role','button'); item.setAttribute('aria-label',`配置 ${name} 音色`); item.addEventListener('click',()=>openCast(name)); item.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();openCast(name);}}); item.append(node('span', 'role-avatar', [...name][0]), label, node('span', 'role-lines', `${count} 条`)); $('role-list').append(item);
   }
 }
-function render() { renderSummary(); renderList(); renderEditor(); }
+function renderOverview() {
+  const states = getProductionLineStates(production, assets);
+  renderSummary(states);
+  renderList(states);
+}
+function render() { renderOverview(); renderEditor(); }
 function changeProject(next) { production = next.schema_version===2 ? next : syncProject(production,next); project = production.project; pruneAssets(); if (!selected()) selectedId = project.lines[0].line_id; persist(); render(); restoreAssets(); }
 function action(callback) { try { const result=callback(); if(result?.catch)result.catch(error=>notify(error.message,true)); } catch (error) { notify(error.message, true); } }
 $('line-form').addEventListener('input', () => {
@@ -115,7 +120,7 @@ $('check-btn').addEventListener('click', () => action(() => {
   if (dirty) return notify('请先保存修改，再预检当前版本', true);
   changeProject(checkLine(project, selectedId)); notify(`${selectedId} 预检完成；未发送 API 请求，现有录音保持不变。`);
 }));
-$('search').addEventListener('input', renderList); $('filter').addEventListener('change', renderList);
+$('search').addEventListener('input', () => renderList()); $('filter').addEventListener('change', () => renderList());
 function download(bytes, filename, mime) {
   const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
   const link = document.createElement('a'); link.href = url; link.download = filename; document.body.append(link); link.click(); link.remove();
@@ -188,7 +193,7 @@ function renderDeliveryState(){
   $('filename').textContent=current.status==='approved'?current.take.filename:'尚无可交付音频';
   $('filename-note').textContent=current.status==='approved'?'真实音频 · 已审核':'须有当前版本已通过审核的音频';
 }
-function updateTakeState(next){production=next;project=production.project;persist();renderSummary();renderList();renderTakes();renderDeliveryState();}
+function updateTakeState(next){production=next;project=production.project;persist();renderOverview();renderTakes();renderDeliveryState();}
 function renderTakes(){
   $('take-list').replaceChildren();const current=fingerprint(production,selectedId), takes=production.takes.filter(take=>take.line_id===selectedId);
   if(!takes.length){$('take-list').append(node('p','muted-note','还没有真实录音。可导入 WAV；不会用静音替代缺失音频。'));return;}
@@ -236,7 +241,7 @@ async function restoreAssets(){
   }
   if(epoch!==restoreEpoch)return;
   $('audio-storage-status').textContent=missing?`${missing} 个录音文件缺失或未通过验证${limited?'；已达到 100 MiB 内存保护上限':''}`:'录音保存在本浏览器；请用工作包备份保留全部录音';
-  renderSummary();renderList();renderTakes();renderDeliveryState();
+  renderOverview();renderTakes();renderDeliveryState();
 }
 let audioWrites=Promise.resolve();
 function addAudio(...args){const result=audioWrites.then(()=>commitAudio(...args));audioWrites=result.catch(()=>{});return result;}
@@ -266,7 +271,9 @@ $('cast-form').addEventListener('submit',event=>{event.preventDefault();try{
   changeProject(next);$('cast-dialog').close();notify('角色配置已保存；只有设置匹配的录音才能通过最终审核');
 }catch(error){$('cast-error').textContent=error.message;}});
 const operationId=()=>`op_${Date.now()}_${crypto.randomUUID().replaceAll('-','')}`;
-function queuedItem(id){const line=project.lines.find(item=>item.line_id===id);return{line_id:id,revision:line.revision,fingerprint:fingerprint(production,id),operation_id:operationId(),session_id:service.session_id ?? null};}
+function queuedItem(line, current = fingerprint(production, line.line_id)) {
+  return {line_id:line.line_id, revision:line.revision, fingerprint:current, operation_id:operationId(), session_id:service.session_id ?? null};
+}
 function renderQueue(jobs,meta){
   // A status refresh is also a render. It must not silently erase another tab's
   // operation IDs, especially records needed for read-only result recovery.
@@ -315,8 +322,9 @@ function renderQueue(jobs,meta){
       }
       const retry=node('button','soft-button',job.uncertain?'另发新请求':'重新排入');retry.addEventListener('click',()=>action(()=>{
         if(job.uncertain&&!window.confirm('上次请求可能已消耗额度。请先尝试恢复结果；另发新请求可能再次计费。确认排入新的生成请求？'))return;
-        if(!project.lines.some(line=>line.line_id===job.line_id))throw new Error('该台词已不在项目中');
-        queue.add([queuedItem(job.line_id)]);
+        const line = project.lines.find(item => item.line_id === job.line_id);
+        if (!line) throw new Error('该台词已不在项目中');
+        queue.add([queuedItem(line)]);
       }));controls.append(retry);row.append(controls);
     }$('queue-list').append(row);
   }
@@ -342,8 +350,8 @@ const queue=new ProductionQueue({run:async(job,signal)=>{
   }catch(cause){const error=new Error(`${cause.message}；生成可能已完成，请恢复上次结果`);error.uncertain=true;throw error;}
   await refreshService();
 },onChange:renderQueue});
-$('generate-line-btn').addEventListener('click',()=>action(async()=>{if(!requireSaved())return;if(queue.running||pendingAudio)throw new Error('已有录音操作进行中，请等待它结束');buildSpeechRequest(production,selectedId,operationId());const item=queuedItem(selectedId);queue.add([item]);const job=queue.jobs.find(job=>job.line_id===item.line_id&&job.fingerprint===item.fingerprint&&job.status==='queued');if(job)await queue.start(job.job_id);}));
-$('queue-missing-btn').addEventListener('click',()=>action(()=>{if(!requireSaved())return;queue.add(project.lines.filter(line=>getLineState(production,line.line_id,assets).status!=='approved').map(line=>queuedItem(line.line_id)));notify('未完成台词已排队；只有点击开始且本地服务获授权后才会生成');}));
+$('generate-line-btn').addEventListener('click',()=>action(async()=>{if(!requireSaved())return;if(queue.running||pendingAudio)throw new Error('已有录音操作进行中，请等待它结束');buildSpeechRequest(production,selectedId,operationId());const item=queuedItem(selected());queue.add([item]);const job=queue.jobs.find(job=>job.line_id===item.line_id&&job.fingerprint===item.fingerprint&&job.status==='queued');if(job)await queue.start(job.job_id);}));
+$('queue-missing-btn').addEventListener('click',()=>action(()=>{if(!requireSaved())return;queue.add(getProductionLineStates(production, assets).filter(item => item.status !== 'approved').map(item => queuedItem(item.line, item.fingerprint)));notify('未完成台词已排队；只有点击开始且本地服务获授权后才会生成');}));
 $('queue-start-btn').addEventListener('click',()=>action(async()=>{if(!requireSaved())return;if(pendingAudio)throw new Error('正在导入录音，请稍后开始队列');await refreshService();if(pendingAudio||queue.running)throw new Error('已有录音操作进行中，请稍后开始');if(!service.enabled)throw new Error(service.reason);await queue.start();}));
 $('queue-pause-btn').addEventListener('click',()=>queue.pause());$('queue-cancel-btn').addEventListener('click',()=>queue.cancelPending());
 async function refreshService(){

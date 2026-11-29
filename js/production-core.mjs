@@ -44,8 +44,13 @@ export function assignVoice(state, character, settings) {
 }
 export function fingerprint(state, id) {
   const line = state.project.lines.find(item => item.line_id === id); if (!line) fail('台词不存在');
-  const cast = state.cast.find(item => item.character === line.character) ?? freshCast(line.character);
-  return JSON.stringify({ line_id:id, revision:line.revision, text:line.text, character:line.character, emotion_note:line.emotion, direction_note:line.direction, cast:normalizeCast(cast) });
+  return lineFingerprint(line, state.cast.find(item => item.character === line.character));
+}
+function lineFingerprint(line, cast) {
+  return JSON.stringify({
+    line_id:line.line_id, revision:line.revision, text:line.text, character:line.character,
+    emotion_note:line.emotion, direction_note:line.direction, cast:normalizeCast(cast ?? freshCast(line.character)),
+  });
 }
 export function buildSpeechRequest(state, id, operation_id) {
   const line = state.project.lines.find(item => item.line_id === id); if (!line) fail('台词不存在');
@@ -103,16 +108,42 @@ function hasAsset(available,take){
   try{const info=validateWav(available.get(take.asset_id));return info.byte_length===take.byte_length&&info.duration_ms===take.duration_ms;}catch{return false;}
 }
 export function getLineState(state,id,available=new Set()) {
-  const current=fingerprint(state,id), takes=state.takes.filter(take=>take.line_id===id), matches=takes.filter(take=>take.fingerprint===current);
-  const approved=[...matches].reverse().find(take=>take.review==='approved'&&hasAsset(available,take));
-  if (approved) return {status:'approved',take:approved};
-  const pending=[...matches].reverse().find(take=>take.review==='pending'&&hasAsset(available,take));
-  if (pending) return {status:'pending_review',take:pending};
-  if (matches.some(take=>!hasAsset(available,take))) return {status:'missing_asset',take:matches.at(-1)};
-  if (matches.some(take=>take.review==='rejected')) return {status:'rejected',take:matches.at(-1)};
-  if (takes.length) return {status:'stale',take:takes.at(-1)};
-  return {status:'missing_audio',take:null};
+  const current = fingerprint(state, id);
+  return resolveLineTakes(state.takes.filter(take => take.line_id === id), current, available);
 }
+
+function resolveLineTakes(takes, current, available) {
+  let newestMatch = null, pending = null, missingAsset = false, rejected = false;
+  for (let index = takes.length - 1; index >= 0; index--) {
+    const take = takes[index];
+    if (take.fingerprint !== current) continue;
+    newestMatch ??= take;
+    if (!hasAsset(available, take)) missingAsset = true;
+    else if (take.review === 'approved') return {status:'approved', take};
+    else if (take.review === 'pending') pending ??= take;
+    else if (take.review === 'rejected') rejected = true;
+  }
+  if (pending) return {status:'pending_review', take:pending};
+  if (missingAsset) return {status:'missing_asset', take:newestMatch};
+  if (rejected) return {status:'rejected', take:newestMatch};
+  if (takes.length) return {status:'stale', take:takes.at(-1)};
+  return {status:'missing_audio', take:null};
+}
+
+export function getProductionLineStates(state, available = new Set()) {
+  const castByCharacter = new Map(state.cast.map(cast => [cast.character, cast]));
+  const takesByLine = new Map();
+  for (const take of state.takes) {
+    if (!takesByLine.has(take.line_id)) takesByLine.set(take.line_id, []);
+    takesByLine.get(take.line_id).push(take);
+  }
+  return state.project.lines.map(line => {
+    const fingerprint = lineFingerprint(line, castByCharacter.get(line.character));
+    const review = resolveLineTakes(takesByLine.get(line.line_id) ?? [], fingerprint, available);
+    return {line, fingerprint, ...review};
+  });
+}
+
 export function reviewTake(state,take_id,decision,available=new Set()) {
   if (!['approved','rejected','pending'].includes(decision)) fail('审核状态无效');
   const selected=state.takes.find(take=>take.take_id===take_id); if (!selected) fail('试音版本不存在');
@@ -125,14 +156,17 @@ export function parseProduction(input) {
   if (data?.schema_version===1) return createProduction(parseProject(input));
   if (!data||data.schema_version!==2) fail('不支持的项目版本');
   let state=createProduction(data.project);
-  if (!Array.isArray(data.cast)||data.cast.length!==state.cast.length||new Set(data.cast.map(item=>item.character)).size!==data.cast.length) fail('角色配置不完整或重复');
-  state.cast=state.cast.map(item=>normalizeCast(data.cast.find(value=>value.character===item.character)??fail('角色配置缺失')));
+  if (!Array.isArray(data.cast) || data.cast.length !== state.cast.length) fail('角色配置不完整或重复');
+  const castByCharacter = new Map(data.cast.map(cast => [cast.character, cast]));
+  if (castByCharacter.size !== data.cast.length) fail('角色配置不完整或重复');
+  state.cast = state.cast.map(item => normalizeCast(castByCharacter.get(item.character) ?? fail('角色配置缺失')));
   if (!Array.isArray(data.takes)||data.takes.length>1000) fail('试音记录无效');
   const ids=new Set();
+  const lineIds = new Set(state.project.lines.map(line => line.line_id));
   state.takes=data.takes.map(raw=>{
     if (!raw||typeof raw.take_id!=='string'||!/^([A-Za-z][A-Za-z0-9_-]{0,63})__r\d{4}__t\d{4}$/.test(raw.take_id)||ids.has(raw.take_id)) fail('试音 ID 无效或重复');
     ids.add(raw.take_id);validateId(raw.line_id);
-    if (!state.project.lines.some(line=>line.line_id===raw.line_id)||!Number.isInteger(raw.revision)||raw.revision<1||raw.revision>100||!raw.take_id.startsWith(`${raw.line_id}__r${String(raw.revision).padStart(4,'0')}__t`)) fail('试音台词引用无效');
+    if (!lineIds.has(raw.line_id)||!Number.isInteger(raw.revision)||raw.revision<1||raw.revision>100||!raw.take_id.startsWith(`${raw.line_id}__r${String(raw.revision).padStart(4,'0')}__t`)) fail('试音台词引用无效');
     if (typeof raw.fingerprint!=='string'||raw.fingerprint.length>16000||!['minimax','import'].includes(raw.source)||!['pending','approved','rejected'].includes(raw.review)||!/^[a-f0-9]{64}$/.test(raw.sha256)||raw.asset_id!==raw.sha256||raw.filename!==`audio/${raw.take_id}.wav`||!Number.isInteger(raw.byte_length)||raw.byte_length<44||raw.byte_length>MAX_AUDIO_BYTES||!Number.isInteger(raw.duration_ms)||raw.duration_ms<1||raw.duration_ms>600000) fail('试音元数据无效');
     return Object.fromEntries(['take_id','line_id','revision','fingerprint','source','asset_id','filename','byte_length','duration_ms','sha256','review'].map(key=>[key,raw[key]]));
   });
@@ -141,7 +175,7 @@ export function parseProduction(input) {
 export async function buildProductionExport(state,assets,options={}) {
   state=parseProduction(JSON.stringify(state));
   assets=new Map([...assets].map(([id,bytes])=>{if(!(bytes instanceof Uint8Array))fail('音频缓存类型无效');return[id,new Uint8Array(bytes)];}));
-  const available=assets, statuses=state.project.lines.map(line=>({line,...getLineState(state,line.line_id,available)}));
+  const statuses = getProductionLineStates(state, assets);
   const missing=statuses.filter(item=>item.status!=='approved');
   if (options.approvedOnly!==false&&missing.length) fail(`无法最终交付：${missing.length} 条尚未通过当前版本审核（${missing.slice(0,5).map(item=>item.line.line_id).join('、')}）`);
   const estimatedBytes=state.takes.reduce((sum,take)=>sum+(assets.has(take.asset_id)?take.byte_length:0),0)+statuses.reduce((sum,item)=>sum+(item.status==='approved'?item.take.byte_length:0),0);
