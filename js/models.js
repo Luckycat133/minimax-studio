@@ -1,3 +1,13 @@
+const audioOutputFormatField = () => ({
+  type: 'select',
+  label: '输出格式',
+  default: 'url',
+  options: [
+    { value: 'url', label: 'URL' },
+    { value: 'hex', label: 'Hex' }
+  ]
+});
+
 const MODEL_CONFIGS = {
   image: {
     id: 'image',
@@ -308,15 +318,7 @@ const MODEL_CONFIGS = {
           { value: 'Korean', label: '韩文' }
         ]
       },
-      output_format: {
-        type: 'select',
-        label: '输出格式',
-        default: 'url',
-        options: [
-          { value: 'url', label: 'URL' },
-          { value: 'hex', label: 'Hex' }
-        ]
-      }
+      output_format: audioOutputFormatField()
     },
     buildRequest: function (params) {
       const body = {
@@ -437,15 +439,7 @@ const MODEL_CONFIGS = {
           { value: '256000', label: '256 kbps' }
         ]
       },
-      output_format: {
-        type: 'select',
-        label: '输出格式',
-        default: 'url',
-        options: [
-          { value: 'url', label: 'URL' },
-          { value: 'hex', label: 'Hex' }
-        ]
-      }
+      output_format: audioOutputFormatField()
     },
     buildRequest: function (params) {
       const body = {
