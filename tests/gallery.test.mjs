@@ -4,7 +4,7 @@ import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { JSDOM } from 'jsdom';
 
-const sources = ['utils.js', 'templates.js', 'app.js'].map(file =>
+const sources = ['utils.js', 'templates.js', 'workbench-mode.js', 'app.js'].map(file =>
   readFileSync(new URL(`../js/${file}`, import.meta.url), 'utf8')).join('\n');
 
 function gallery(works) {
@@ -12,7 +12,7 @@ function gallery(works) {
   const document = dom.window.document;
   const notices = [];
   const backend = { getWorks: async () => ({ data: { works } }) };
-  const App = runInNewContext(`${sources}\nUtils.showToast = (...args) => notices.push(args);\nApp`, {
+  const { App, WORKBENCH_MODE } = runInNewContext(`${sources}\nUtils.showToast = (...args) => notices.push(args);\n({ App, WORKBENCH_MODE })`, {
     document: {
       addEventListener() {},
       createElement: document.createElement.bind(document),
@@ -21,7 +21,7 @@ function gallery(works) {
     backendApi: backend, notices, confirm: () => true
   });
   const app = Object.create(App.prototype);
-  Object.assign(app, { user: {}, worksModal: document.querySelector('#works-modal') });
+  Object.assign(app, { mode: WORKBENCH_MODE.LEGACY_BACKEND, user: {}, worksModal: document.querySelector('#works-modal') });
   const ids = () => [...document.querySelectorAll('.work-item')].map(node => node.dataset.id);
   return { app, backend, document, notices, ids, close: () => dom.window.close() };
 }
