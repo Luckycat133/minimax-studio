@@ -28,9 +28,6 @@ jobs:
         env:
           PUPPETEER_SKIP_DOWNLOAD: "true"
         run: npm ci
-      - name: Verify locked server dependencies without running dependency scripts
-        working-directory: server
-        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Test offline dialogue, DOM and multimodal contracts
         run: npm test
       - name: Test loopback multimodal browser flows without provider calls

@@ -33,6 +33,11 @@ is limited to the same running local server and the operation's 30-minute lifeti
 Cancellation prevents a pending local operation from completing; it does not
 represent paid-provider cancellation.
 
+Both local servers use only Node built-ins. The obsolete server dependency
+manifest and lockfile were removed in v0.3.4; `npm ci` at the root installs
+only test tooling. Concurrent audio access shares one IndexedDB connection,
+which is released on upgrades or unexpected closure so subsequent reads reopen it.
+
 The controlled service deliberately does not restore the historical
 `server/server.js` authentication/works implementation. Its routes are separate
 from the voice service's `/api/dialogue/*` routes.
@@ -128,7 +133,7 @@ appropriate. Text and video in this project are available only as backend fixtur
 
 ## Static Pages publication boundary
 
-GitHub Pages packages only the 19 explicitly allowlisted frontend and documentation files listed in
+GitHub Pages packages only the 20 explicitly allowlisted frontend and documentation files listed in
 `scripts/build_pages.py`. The workflow never uploads the
 repository root, backend, runtime data, dependencies, screenshots, or local settings.
 New public assets require an explicit allowlist change.

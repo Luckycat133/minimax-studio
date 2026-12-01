@@ -10,6 +10,16 @@ at `0.1.0`.
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-02
+
+- Remove the unused historical backend package and lockfile (15 direct dependencies,
+  139 installed packages) and its CI installation. Both current loopback services
+  continue using only Node built-ins; the legacy auth/works backend remains absent.
+- Share in-flight IndexedDB opens across concurrent audio reads and writes. Release
+  the actual owned connection on version changes and clear stale cached connections
+  after abnormal closure so saved recordings can be reopened.
+- Correct the public asset count and remove an obsolete missing-manifest comment.
+
 ## [0.3.3] - 2026-11-29
 
 - Omit missing or invalid creation dates instead of displaying `Invalid Date`.

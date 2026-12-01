@@ -32,3 +32,15 @@ Use `npm test` and `npm run test:browser:studio` to replay these checks without 
 `js/workbench-mode.js` owns the mode decision. The default health probe rejects redirects and non-JSON or incompatible contracts. The controlled fixture adapter runs only for its exact versioned handshake. The legacy auth client runs only for its distinct service identity; the historical server is still absent. Direct is an explicit HTTP loopback experiment, never a health failure fallback. No voice-workspace or live-provider route is changed.
 
 For historical dependency cleanup, confirm the current main has no tracked dependency paths with `git ls-files`; inspect exact paths and sizes in a separate read-only full clone before proposing any history operation. Preserve the current release and branch identity. Do not rewrite published history or change credentials in this maintenance pass.
+
+## v0.3.4 dependency and audio-storage cleanup
+
+The current loopback servers import only Node built-ins and local modules. Removed
+the historical `server/package.json`, its 139-package lockfile and the unused CI
+installation; the root manifest retains the test dependencies. The table above
+records the earlier v0.3.1 state. No runtime database or history was changed.
+
+Audio storage now shares an in-flight open and releases the connection it owns
+on version changes or abnormal closure. Concurrent write/read and reopen tests
+use an isolated IndexedDB factory; browser recording and archive flows remain
+part of the release checks.
