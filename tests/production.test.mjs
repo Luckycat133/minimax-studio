@@ -126,3 +126,22 @@ test('export refuses total ZIP above restore cap even when audio and metadata in
   assert.doesNotThrow(()=>parseProduction(JSON.stringify(result.state)));
   await assert.rejects(buildProductionExport(result.state,new Map([[result.take.asset_id,bytes]])),/总大小超过 130 MiB/);
 });
+
+
+test('queue batch dedup preserves recovery identity, order and retry of terminal history',()=>{
+  const queue=new ProductionQueue({run:async()=>{}});
+  queue.jobs=[{line_id:'L1',fingerprint:'a',status:'done',job_id:1}];queue.serial=1;
+  queue.add([
+    {line_id:'L1',fingerprint:'a',operation_id:'fresh-1'},
+    {line_id:'L1',fingerprint:'a',operation_id:'fresh-2'},
+    {line_id:'L1',fingerprint:'a',recover_only:true,operation_id:'recover-1'},
+    {line_id:'L1',fingerprint:'a',recover_only:true,operation_id:'recover-1'},
+    {line_id:'L1',fingerprint:'a',recover_only:true,operation_id:'recover-2'},
+    {line_id:'L2',fingerprint:'a',operation_id:'fresh-3'},
+  ]);
+  assert.deepEqual(queue.jobs.slice(1).map(job=>job.operation_id),['fresh-1','recover-1','recover-2','fresh-3']);
+  assert.deepEqual(queue.jobs.map(job=>job.job_id),[1,2,3,4,5]);
+  queue.jobs[1].status='running';
+  queue.add([{line_id:'L1',fingerprint:'a'}]);
+  assert.equal(queue.jobs.length,5);
+});

@@ -10,6 +10,8 @@ at `0.1.0`.
 
 ## [Unreleased]
 
+- Index pending job identities once per enqueue batch instead of rescanning all historical jobs for every item. Preserve insertion order, recovery operation identity and explicit retries of terminal jobs.
+
 ## [0.3.4] - 2026-12-02
 
 - Remove the unused historical backend package and lockfile (15 direct dependencies,

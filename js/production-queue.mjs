@@ -3,8 +3,12 @@ export class ProductionQueue {
   constructor({run,onChange=()=>{}}) {this.run=run;this.onChange=onChange;this.jobs=[];this.running=false;this.paused=false;this.serial=0;this.currentAbort=null;}
   emit(){this.onChange(this.jobs.map(job=>({...job})),{running:this.running,paused:this.paused});}
   add(items){
+    const key = item => JSON.stringify([item.line_id,item.fingerprint,Boolean(item.recover_only),item.recover_only?item.operation_id:null]);
+    const pending = new Set(this.jobs.filter(job=>['queued','running'].includes(job.status)).map(key));
     for(const item of items){
-      if(this.jobs.some(job=>job.line_id===item.line_id&&job.fingerprint===item.fingerprint&&Boolean(job.recover_only)===Boolean(item.recover_only)&&(!item.recover_only||job.operation_id===item.operation_id)&&['queued','running'].includes(job.status)))continue;
+      const identity = key(item);
+      if(pending.has(identity))continue;
+      pending.add(identity);
       this.jobs.push({...item,job_id:++this.serial,status:'queued',error:'',uncertain:false});
     }
     this.emit();
