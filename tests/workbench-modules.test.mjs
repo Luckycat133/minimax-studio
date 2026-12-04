@@ -5,36 +5,51 @@ import test from 'node:test';
 import { JSDOM } from 'jsdom';
 
 const require = createRequire(import.meta.url);
+const adapters = require('../js/model-adapters.js');
 const models = require('../js/models.js');
 const modePolicy = require('../js/workbench-mode.js');
 const session = require('../js/workbench-session.js');
 const gallery = require('../js/works-gallery.js');
 
-test('models: shared option definitions stay synchronized across top-level metadata and select params', () => {
+test('models & model-adapters: shared option definitions stay synchronized across metadata and select params', () => {
   for (const modality of ['image', 'speech', 'music', 'chat']) {
     const config = models.MODEL_CONFIGS[modality];
     assert.deepEqual(config.params.model.options, config.models);
   }
   assert.deepEqual(models.MODEL_CONFIGS.image.params.mode.options, models.MODEL_CONFIGS.image.modes);
   assert.deepEqual(models.MODEL_CONFIGS.speech.params.output_format, models.MODEL_CONFIGS.music.params.output_format);
-  assert.equal(models.isModelSupported('chat', false), false);
-  assert.equal(models.isModelSupported('video', false), false);
-  assert.equal(models.isModelSupported('chat', true), true);
-  assert.equal(models.isModelSupported('video', true), true);
-  assert.equal(models.isModelSupported('image', false), true);
+  assert.equal(adapters.isModelSupported('chat', false), false);
+  assert.equal(adapters.isModelSupported('video', false), false);
+  assert.equal(adapters.isModelSupported('chat', true), true);
+  assert.equal(adapters.isModelSupported('video', true), true);
+  assert.equal(adapters.isModelSupported('image', false), true);
 });
 
-test('models: request builders, base_resp error handling and parameter validation cover edge cases', () => {
+test('models & model-adapters: request builders, zero-value preservation, and parameter validation cover edge cases', () => {
   const imageBody = models.MODEL_CONFIGS.image.buildRequest({
     prompt: 'city skyline',
     model: 'image-01-live',
     style_type: 'anime',
     style_weight: 0.65,
+    seed: 0,
     mode: 'i2i',
     subject_reference_image: 'data:image/png;base64,AAA='
   });
+  assert.equal(imageBody.seed, 0);
   assert.deepEqual(imageBody.style, { style_type: 'anime', style_weight: 0.65 });
   assert.deepEqual(imageBody.subject_reference, [{ type: 'character', image_file: 'data:image/png;base64,AAA=' }]);
+
+  const unseededBody = models.MODEL_CONFIGS.image.buildRequest({ prompt: 'skyline', seed: '' });
+  assert.equal(Object.hasOwn(unseededBody, 'seed'), false);
+
+  const chatZeroBody = models.MODEL_CONFIGS.chat.buildRequest({
+    messages: 'deterministic check',
+    temperature: 0,
+    top_p: 0,
+    max_tokens: 128
+  });
+  assert.equal(chatZeroBody.temperature, 0);
+  assert.equal(chatZeroBody.top_p, 0);
 
   const speechError = models.MODEL_CONFIGS.speech.parseResponse({
     base_resp: { status_code: 1004, status_msg: '鉴权失败' }
@@ -54,6 +69,7 @@ test('models: request builders, base_resp error handling and parameter validatio
   assert.equal(models.coerceParamInputValue('checkbox', 'on', true), true);
   assert.equal(models.coerceParamInputValue('range', '1.25'), 1.25);
   assert.equal(models.coerceParamInputValue('number', '4'), 4);
+  assert.equal(models.coerceParamInputValue('number', ''), undefined);
   assert.equal(models.getResetParamValue('checkbox', { default: false }), false);
   assert.equal(models.getResetParamValue('range', { default: 0.8 }), 0.8);
   assert.equal(models.getResetParamValue('file', {}), '');
@@ -68,6 +84,18 @@ test('models: request builders, base_resp error handling and parameter validatio
   );
   assert.deepEqual(
     models.validateGenerationParams('image', { prompt: 'cat', mode: 'i2i', model: 'image-01' }, { uploadedImageData: 'data:image/png;base64,AA==' }),
+    { valid: true, message: '' }
+  );
+  assert.deepEqual(
+    models.validateGenerationParams('lyrics', { mode: 'write_full_song', prompt: '   ' }),
+    { valid: false, message: '请填写必填参数：提示词' }
+  );
+  assert.deepEqual(
+    models.validateGenerationParams('lyrics', { mode: 'edit', prompt: '', lyrics: '' }),
+    { valid: false, message: '编辑模式请填写现有歌词或提示词' }
+  );
+  assert.deepEqual(
+    models.validateGenerationParams('lyrics', { mode: 'edit', prompt: '', lyrics: '[Verse]\nMoonlight' }),
     { valid: true, message: '' }
   );
 });
@@ -202,6 +230,7 @@ test('index.html script chain boots cleanly in jsdom across Unavailable, Control
   const scriptPaths = [...indexHtml.matchAll(/<script\s+src="([^"]+)"><\/script>/g)].map(m => m[1]);
   assert.deepEqual(scriptPaths, [
     'js/polyfills.js',
+    'js/model-adapters.js',
     'js/models.js',
     'js/utils.js',
     'js/templates.js',
@@ -210,6 +239,9 @@ test('index.html script chain boots cleanly in jsdom across Unavailable, Control
     'js/workbench-mode.js',
     'js/workbench-session.js',
     'js/works-gallery.js',
+    'js/config-panel.js',
+    'js/result-viewer.js',
+    'js/studio-runner.js',
     'js/app.js'
   ]);
   const combinedScript = scriptPaths
@@ -260,5 +292,6 @@ test('index.html script chain boots cleanly in jsdom across Unavailable, Control
   directWin.document.getElementById('apikey-input').value = 'ephemeral-test-key';
   directWin.document.getElementById('apikey-form').dispatchEvent(new directWin.Event('submit', { bubbles: true, cancelable: true }));
   assert.equal(directWin.localStorage.getItem('minimax_api_key'), null);
+  assert.equal(directWin.document.getElementById('apikey-input').value, '');
   assert.match(directWin.document.getElementById('api-status').textContent, /本页已配置密钥/);
 });

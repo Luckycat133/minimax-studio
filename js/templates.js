@@ -5,20 +5,25 @@ class Templates {
     if (!quota) return '';
     const q = quota;
     const items = [
-      { icon: '🎨', label: '图片', used: q.image.used, limit: q.image.limit },
-      { icon: '🎙️', label: '语音', used: q.speech.used, limit: q.speech.limit },
-      { icon: '🎵', label: '音乐', used: q.music.used, limit: q.music.limit }
+      { icon: '🎨', label: '图片', used: q.image?.used ?? 0, limit: q.image?.limit ?? 0 },
+      { icon: '🎙️', label: '语音', used: q.speech?.used ?? 0, limit: q.speech?.limit ?? 0 },
+      { icon: '🎵', label: '音乐', used: q.music?.used ?? 0, limit: q.music?.limit ?? 0 }
     ];
-    return items.map(item => `
+    return items.map(item => {
+      const usedNum = Number(item.used) || 0;
+      const limitNum = Number(item.limit) || 0;
+      const pct = limitNum > 0 ? Math.min(Math.max((usedNum / limitNum) * 100, 0), 100) : 0;
+      return `
       <div class="quota-item">
         <span class="quota-icon">${item.icon}</span>
         <span class="quota-label">${item.label}</span>
-        <span class="quota-value">${item.used}/${item.limit}</span>
+        <span class="quota-value">${Utils.sanitizeHtml(String(item.used))}/${Utils.sanitizeHtml(String(item.limit))}</span>
         <div class="quota-bar">
-          <div class="quota-fill" style="width: ${Math.min((item.used / item.limit) * 100, 100)}%"></div>
+          <div class="quota-fill" style="width: ${pct}%"></div>
         </div>
       </div>
-    `).join('');
+    `;
+    }).join('');
   }
 
   static imageResult(images, metadata) {
@@ -27,9 +32,9 @@ class Templates {
     html += `<span class="result-title">🖼️ 生成结果（${imageCount} 张）</span>`;
     html += `<div class="result-actions">`;
     if (metadata) {
-      html += `<span class="result-action-btn">成功: ${Utils.sanitizeHtml(metadata.success_count ?? imageCount)}</span>`;
+      html += `<span class="result-action-btn">成功: ${Utils.sanitizeHtml(String(metadata.success_count ?? imageCount))}</span>`;
       if (metadata.failed_count > 0) {
-        html += `<span class="result-action-btn" style="color:var(--error)">失败: ${Utils.sanitizeHtml(metadata.failed_count)}</span>`;
+        html += `<span class="result-action-btn" style="color:var(--error)">失败: ${Utils.sanitizeHtml(String(metadata.failed_count))}</span>`;
       }
     }
     html += `</div></div>`;
@@ -74,7 +79,7 @@ class Templates {
       ];
       infoFields.forEach(({ key, label, format }) => {
         if (info[key] != null) {
-          html += `<div class="audio-info-item"><span class="audio-info-label">${label}</span><span class="audio-info-value">${Utils.sanitizeHtml(format(info[key]))}</span></div>`;
+          html += `<div class="audio-info-item"><span class="audio-info-label">${label}</span><span class="audio-info-value">${Utils.sanitizeHtml(String(format(info[key])))}</span></div>`;
         }
       });
       html += `</div>`;
@@ -109,7 +114,7 @@ class Templates {
     if (result && result.usage) {
       html += `<div class="chat-usage">`;
       html += `<span>模型: ${Utils.sanitizeHtml(result.model || 'M2.7')}</span>`;
-      if (result.usage.total_tokens) html += `<span>Tokens: ${result.usage.total_tokens}</span>`;
+      if (result.usage.total_tokens) html += `<span>Tokens: ${Utils.sanitizeHtml(String(result.usage.total_tokens))}</span>`;
       html += `</div>`;
     }
     html += `</div>`;
@@ -167,13 +172,13 @@ class Templates {
   }
 
   static quotaErrorResult(error) {
-    const q = error.quota;
+    const q = error.quota || {};
     return `
       <div class="error-result">
         <div class="error-icon">⚠️</div>
         <div class="error-message">${Utils.sanitizeHtml(error.message)}</div>
         <div class="quota-error-detail">
-          <p>今日已使用：${q.used} / ${q.limit} ${q.unit}</p>
+          <p>今日已使用：${Utils.sanitizeHtml(String(q.used ?? 0))} / ${Utils.sanitizeHtml(String(q.limit ?? 0))} ${Utils.sanitizeHtml(String(q.unit ?? ''))}</p>
           <p>额度将在明日重置</p>
         </div>
       </div>
@@ -183,11 +188,11 @@ class Templates {
   static worksList(works) {
     return `
       <div class="works-filter">
-        <select id="works-type-filter" onchange="app.filterWorks(this.value)">
+        <select id="works-type-filter">
           <option value="">全部类型</option>
           ${Object.entries(WORK_TYPE_LABELS).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}
         </select>
-        <input type="text" id="works-search" placeholder="搜索作品..." oninput="app.searchWorks(this.value)">
+        <input type="text" id="works-search" placeholder="搜索作品...">
       </div>
       <div class="works-list" id="works-list">${Templates.worksItems(works)}</div>
     `;
@@ -290,30 +295,31 @@ class Templates {
 
     switch (param.type) {
       case 'text':
-        html += `<input type="text" class="param-input" data-key="${key}" placeholder="${param.placeholder || ''}" value="${Utils.sanitizeHtml(String(param.default || ''))}">`;
+        html += `<input type="text" class="param-input" data-key="${key}" placeholder="${param.placeholder || ''}" value="${Utils.sanitizeHtml(String(param.default ?? ''))}">`;
         break;
-      case 'textarea':
+      case 'textarea': {
         const tallClass = param.maxLength > 1000 ? 'tall' : '';
-        html += `<textarea class="param-textarea ${tallClass}" data-key="${key}" placeholder="${param.placeholder || ''}" maxlength="${param.maxLength || ''}">${Utils.sanitizeHtml(String(param.default || ''))}</textarea>`;
+        html += `<textarea class="param-textarea ${tallClass}" data-key="${key}" placeholder="${param.placeholder || ''}" maxlength="${param.maxLength ?? ''}">${Utils.sanitizeHtml(String(param.default ?? ''))}</textarea>`;
         if (param.maxLength) {
           html += `<div class="char-count" data-count-for="${key}">0 / ${param.maxLength}</div>`;
         }
         break;
+      }
       case 'select':
         html += `<select class="param-select" data-key="${key}">`;
         (param.options || []).forEach(opt => {
-          const selected = opt.value === (param.default || '') ? 'selected' : '';
+          const selected = opt.value === (param.default ?? '') ? 'selected' : '';
           html += `<option value="${opt.value}" ${selected}>${opt.label}</option>`;
         });
         html += `</select>`;
         break;
       case 'number':
-        html += `<input type="number" class="param-input" data-key="${key}" value="${param.default || ''}" min="${param.min || ''}" max="${param.max || ''}" step="${param.step || 1}">`;
+        html += `<input type="number" class="param-input" data-key="${key}" value="${param.default ?? ''}" min="${param.min ?? ''}" max="${param.max ?? ''}" step="${param.step ?? 1}">`;
         break;
       case 'range':
         html += `<div class="param-range-group">`;
-        html += `<input type="range" class="param-range" data-key="${key}" value="${param.default || 0}" min="${param.min || 0}" max="${param.max || 100}" step="${param.step || 1}">`;
-        html += `<span class="param-range-value" data-range-display="${key}">${param.default || 0}</span>`;
+        html += `<input type="range" class="param-range" data-key="${key}" value="${param.default ?? 0}" min="${param.min ?? 0}" max="${param.max ?? 100}" step="${param.step ?? 1}">`;
+        html += `<span class="param-range-value" data-range-display="${key}">${param.default ?? 0}</span>`;
         html += `</div>`;
         break;
       case 'checkbox':

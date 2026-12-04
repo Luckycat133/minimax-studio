@@ -10,9 +10,10 @@ at `0.1.0`.
 
 ## [Unreleased]
 
-- Extract pure session/credential/dispatch helpers (`js/workbench-session.js`), gallery filtering/work-serialization/media-normalization helpers (`js/works-gallery.js`), and deduplicated parameter validation helpers (`js/models.js`) out of `js/app.js`, while preserving the Controlled Fixture, Legacy Backend (`js/backend-api.js`), and Explicit Direct Mode boundaries.
+- Decompose `js/app.js` into a thin coordination shell alongside `js/config-panel.js`, `js/result-viewer.js`, `js/studio-runner.js`, `js/workbench-session.js`, and `js/works-gallery.js`; separate pure request/response adapters (`js/model-adapters.js`) from declarative schemas (`js/models.js`); and centralize loopback HTTP security/JSON/static helpers in `server/loopback-http.mjs`, while preserving Controlled Fixture, Legacy Backend (`js/backend-api.js`), and Explicit Direct Mode boundaries.
+- Harden adversarial boundaries: MIME-whitelisted and sequence-guarded image uploads, immediate `Blob` URL revocation on error/reset, strict non-Legacy isolation on auth/gallery actions, CSP-clean gallery controls without inline handlers, XSS-safe toast/overlay DOM nodes, multi-line static import stripping in `scripts/build_offline.py`, and opaque-origin `file://` storage fallbacks in `js/dialogue.mjs`.
 - Extract pure voice-workspace draft/queue storage conflict guards, crash-recovery transitions, priority windowing, and import preview helpers into `js/dialogue-state.mjs` with full offline single-file bundle compatibility.
-- Align `REPOSITORY_AUDIT.md`, `README.md`, and LLM reference docs with current Node 22 CI gates, v0.3.4 server manifest removal, and the 23-file Pages allowlist; add unit test suites covering the extracted modules.
+- Align `REPOSITORY_AUDIT.md`, `README.md`, `AGENTS.md`, and LLM reference docs with current Node 22 CI gates, v0.3.4 server manifest removal, and the 27-file Pages allowlist; add unit and adversarial regression test suites.
 - Index pending job identities once per enqueue batch instead of rescanning all historical jobs for every item. Preserve insertion order, recovery operation identity and explicit retries of terminal jobs.
 
 ## [0.3.4] - 2026-12-02

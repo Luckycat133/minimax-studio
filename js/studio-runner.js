@@ -1,0 +1,163 @@
+// Controlled Studio operation polling/cancellation/recovery runner & generation loading-overlay helper.
+
+const _STUDIO_SESSION = typeof computeStudioActionVisibility === 'function'
+  ? { computeStudioActionVisibility, clearExpiredStudioHandle }
+  : require('./workbench-session.js');
+
+const _STUDIO_MODELS = typeof isModelSupported === 'function'
+  ? { isModelSupported }
+  : require('./model-adapters.js');
+
+async function runWithLoadingOverlay({ workspaceEl, generateBtn, utils, progressText }, action) {
+  generateBtn.disabled = true;
+  generateBtn.innerHTML = '<span class="loading-spinner" style="width:18px;height:18px;border-width:2px;margin:0;"></span><span>生成中...</span>';
+  const overlay = utils.createLoadingOverlay(progressText);
+  if (workspaceEl) {
+    workspaceEl.style.position = 'relative';
+    workspaceEl.appendChild(overlay);
+  }
+  try {
+    return await action();
+  } finally {
+    generateBtn.disabled = false;
+    generateBtn.innerHTML = '<span class="btn-icon">✨</span><span>开始生成</span>';
+    if (overlay._cleanup) overlay._cleanup();
+    overlay.remove();
+  }
+}
+
+class StudioOperationRunner {
+  constructor({
+    localStudio,
+    cancelBtn,
+    resumeBtn,
+    generateBtn,
+    onSetGenerating,
+    isGenerating,
+    getCurrentModel,
+    onSwitchModel,
+    onRenderResult,
+    onShowEmpty,
+    onRenderError,
+    onToast
+  }) {
+    this.localStudio = localStudio;
+    this.cancelBtn = cancelBtn;
+    this.resumeBtn = resumeBtn;
+    this.generateBtn = generateBtn;
+    this.onSetGenerating = onSetGenerating;
+    this.isGenerating = isGenerating;
+    this.getCurrentModel = getCurrentModel;
+    this.onSwitchModel = onSwitchModel;
+    this.onRenderResult = onRenderResult;
+    this.onShowEmpty = onShowEmpty;
+    this.onRenderError = onRenderError;
+    this.onToast = onToast;
+    this.controller = null;
+    this.cancelling = false;
+  }
+
+  remembered() {
+    return this.localStudio?.remembered() || null;
+  }
+
+  updateActions() {
+    if (!this.localStudio) return;
+    const busy = this.isGenerating() || this.cancelling;
+    const visibility = _STUDIO_SESSION.computeStudioActionVisibility(this.localStudio, busy);
+    if (this.cancelBtn) {
+      this.cancelBtn.hidden = visibility.cancelHidden;
+      this.cancelBtn.disabled = this.cancelling;
+    }
+    if (this.resumeBtn) this.resumeBtn.hidden = visibility.resumeHidden;
+    if (this.generateBtn) this.generateBtn.disabled = visibility.generateDisabled;
+  }
+
+  async run(action) {
+    this.onSetGenerating(true);
+    const controller = new AbortController();
+    this.controller = controller;
+    let state = null;
+    let audio = null;
+    try {
+      const pending = action(controller.signal);
+      this.updateActions();
+      state = await pending;
+      if (state.status === 'completed' && ['speech', 'music'].includes(state.modality)) {
+        audio = await this.localStudio.downloadAudio(state.id, state.result?.audioUrl, controller.signal);
+      }
+      controller.signal.throwIfAborted();
+    } catch (error) {
+      state = null; // Never expose a partial or unverified WAV.
+      _STUDIO_SESSION.clearExpiredStudioHandle(this.localStudio, error);
+      if (!controller.signal.aborted) this.onRenderError(error.message || '本地任务未完成');
+    } finally {
+      this.onSetGenerating(false);
+      this.controller = null;
+    }
+
+    try {
+      if (state) this.presentState(state, audio);
+    } catch (error) {
+      this.onRenderError(error.message || '本地结果无效');
+    }
+    this.updateActions();
+  }
+
+  presentState(state, audio) {
+    if (state.status === 'cancelled') {
+      this.localStudio.remember(null);
+      this.onShowEmpty();
+      this.onToast?.('本地任务已取消', 'info');
+      return;
+    }
+    if (state.status !== 'completed' || !_STUDIO_MODELS.isModelSupported(state.modality, true)) return;
+    if (state.modality !== this.getCurrentModel()) this.onSwitchModel(state.modality);
+    this.onRenderResult(state.result, {}, audio);
+    this.localStudio.rememberResult(state.id);
+    this.localStudio.remember(null);
+    this.onToast?.('已取得本地演示结果', 'success');
+  }
+
+  async start(modality, params) {
+    if (this.remembered()) {
+      this.onToast?.('请先恢复或取消上一个后台任务', 'warning');
+      return;
+    }
+    await this.run(signal => this.localStudio.start(modality, params, signal));
+  }
+
+  async resume() {
+    const id = this.localStudio?.remembered() || this.localStudio?.last;
+    if (id && !this.isGenerating() && !this.cancelling) {
+      await this.run(signal => this.localStudio.poll(id, signal));
+    }
+  }
+
+  async cancel() {
+    const id = this.remembered();
+    if (!id || this.cancelling) return;
+    this.cancelling = true;
+    this.updateActions();
+    try {
+      // Server decides whether cancellation or completion won.
+      const state = await this.localStudio.cancel(id);
+      if (state.status === 'cancelled') this.controller?.abort();
+      if (state.status === 'cancelled') this.presentState(state);
+      else if (!this.isGenerating()) await this.run(() => Promise.resolve(state));
+    } catch (error) {
+      if (error.status === 404 && !this.isGenerating()) this.localStudio.remember(null);
+      this.onRenderError(error.message || '取消结果未知');
+    } finally {
+      this.cancelling = false;
+      this.updateActions();
+    }
+  }
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {
+    runWithLoadingOverlay,
+    StudioOperationRunner
+  };
+}

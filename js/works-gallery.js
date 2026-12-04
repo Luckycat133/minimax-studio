@@ -1,4 +1,4 @@
-// Pure helpers for Legacy My Works filtering, persistence payloads, and multimodal result normalization.
+// Pure helpers & modal controller for Legacy My Works filtering, persistence payloads, and media normalization.
 
 function filterWorksCollection(works, { type = '', query = '' } = {}) {
   const normalizedType = type || '';
@@ -137,6 +137,132 @@ function validateLyricsPayload(result) {
   return result;
 }
 
+class WorksGalleryController {
+  constructor({
+    getDoc,
+    getWorksModal,
+    getUser,
+    isDirectMode,
+    isLegacyMode = () => !isDirectMode(),
+    getBackendApi,
+    templates,
+    sanitizeHtml,
+    confirmDelete,
+    onSwitchModel,
+    onRenderStoredWork,
+    onToast
+  }) {
+    this.getDoc = getDoc;
+    this.getWorksModal = getWorksModal;
+    this.getUser = getUser;
+    this.isDirectMode = isDirectMode;
+    this.isLegacyMode = isLegacyMode;
+    this.getBackendApi = getBackendApi;
+    this.templates = templates;
+    this.sanitizeHtml = sanitizeHtml;
+    this.confirmDelete = confirmDelete;
+    this.onSwitchModel = onSwitchModel;
+    this.onRenderStoredWork = onRenderStoredWork;
+    this.onToast = onToast;
+    this.allWorks = [];
+    this.filterType = '';
+    this.searchQuery = '';
+    this.loadSeq = 0;
+  }
+
+  resetFilters() {
+    this.filterType = '';
+    this.searchQuery = '';
+  }
+
+  close() {
+    this.getWorksModal()?.classList.remove('open');
+  }
+
+  async show() {
+    if (!this.getUser() || (!this.isDirectMode() && !this.isLegacyMode())) return;
+    const modal = this.getWorksModal();
+    const doc = this.getDoc();
+    modal?.classList.add('open');
+    const worksContent = doc.getElementById('works-content');
+    if (this.isDirectMode()) {
+      worksContent.innerHTML = '<div class="works-empty"><span class="works-empty-icon">📁</span><p>直接模式下作品管理功能不可用</p><p style="color:var(--text-muted);font-size:13px;margin-top:8px;">登录账号后可保存并管理历史作品</p></div>';
+      return;
+    }
+    const seq = ++this.loadSeq;
+    worksContent.innerHTML = '<div class="loading-spinner"></div><p>加载中...</p>';
+    try {
+      const result = await this.getBackendApi().getWorks({ limit: 50 });
+      if (seq !== this.loadSeq) return;
+      this.allWorks = result.data.works;
+      this.renderList();
+    } catch (error) {
+      if (seq !== this.loadSeq) return;
+      worksContent.innerHTML = `<div class="error-message">${this.sanitizeHtml(error.message)}</div>`;
+    }
+  }
+
+  renderList() {
+    const doc = this.getDoc();
+    if (!doc.getElementById('works-list')) {
+      doc.getElementById('works-content').innerHTML = this.templates.worksList([]);
+      doc.getElementById('works-type-filter')?.addEventListener('change', e => this.filter(e.target.value));
+      doc.getElementById('works-search')?.addEventListener('input', e => this.search(e.target.value));
+    }
+    doc.getElementById('works-type-filter').value = this.filterType;
+    doc.getElementById('works-search').value = this.searchQuery;
+    doc.getElementById('works-list').innerHTML = this.templates.worksItems(
+      filterWorksCollection(this.allWorks, { type: this.filterType, query: this.searchQuery })
+    );
+  }
+
+  filter(type) {
+    this.filterType = type || '';
+    this.renderList();
+  }
+
+  search(query) {
+    this.searchQuery = query || '';
+    this.renderList();
+  }
+
+  async viewWork(id) {
+    if (!this.isLegacyMode()) return;
+    try {
+      const work = (await this.getBackendApi().getWork(id)).data;
+      this.close();
+      if (!this.onSwitchModel(work.work_type)) return;
+      if (work.result_url || work.result_data) this.onRenderStoredWork(work);
+    } catch (error) {
+      this.onToast?.(error.message, 'error');
+    }
+  }
+
+  async toggleFavorite(id, isFavorite) {
+    if (!this.isLegacyMode()) return;
+    try {
+      await this.getBackendApi().updateWork(id, { is_favorite: isFavorite });
+      if (applyWorkFavorite(this.allWorks, id, isFavorite)) this.renderList();
+      this.onToast?.(isFavorite ? '已收藏' : '已取消收藏', 'success');
+    } catch (error) {
+      this.onToast?.(error.message, 'error');
+    }
+  }
+
+  async deleteWork(id) {
+    if (!this.isLegacyMode()) return;
+    if (!this.confirmDelete('确定要删除这个作品吗？')) return;
+    try {
+      await this.getBackendApi().deleteWork(id);
+      this.onToast?.('作品已删除', 'success');
+      this.allWorks = removeWorkById(this.allWorks, id);
+      this.renderList();
+    } catch (error) {
+      this.onToast?.(error.message, 'error');
+    }
+  }
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     filterWorksCollection,
@@ -146,6 +272,7 @@ if (typeof module !== 'undefined' && module.exports) {
     parseStoredWorkPayload,
     normalizeImageSources,
     resolveAudioPlayback,
-    validateLyricsPayload
+    validateLyricsPayload,
+    WorksGalleryController
   };
 }

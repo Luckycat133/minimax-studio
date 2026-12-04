@@ -5,12 +5,16 @@ import { runInNewContext } from 'node:vm';
 import { JSDOM } from 'jsdom';
 
 const sources = [
+  'model-adapters.js',
   'models.js',
   'utils.js',
   'templates.js',
   'workbench-mode.js',
   'workbench-session.js',
   'works-gallery.js',
+  'config-panel.js',
+  'result-viewer.js',
+  'studio-runner.js',
   'app.js'
 ].map(file => readFileSync(new URL(`../js/${file}`, import.meta.url), 'utf8')).join('\n');
 
@@ -30,7 +34,7 @@ function gallery(works) {
   const app = Object.create(App.prototype);
   Object.assign(app, { mode: WORKBENCH_MODE.LEGACY_BACKEND, user: {}, worksModal: document.querySelector('#works-modal') });
   const ids = () => [...document.querySelectorAll('.work-item')].map(node => node.dataset.id);
-  return { app, backend, document, notices, ids, close: () => dom.window.close() };
+  return { app, backend, document, notices, ids, window: dom.window, close: () => dom.window.close() };
 }
 
 const works = [
@@ -42,14 +46,18 @@ const works = [
 test('gallery composes filters without replacing controls or narrowing its source', async t => {
   const fixture = gallery(structuredClone(works));
   t.after(fixture.close);
-  const { app, document, ids } = fixture;
+  const { app, document, ids, window } = fixture;
   await app.showWorksModal();
   assert.doesNotMatch(document.querySelector('#works-list').textContent, /Invalid Date/);
   assert.match(document.querySelector('[data-id="1"] .work-meta').textContent, /2026/);
   const search = document.querySelector('#works-search');
   const type = document.querySelector('#works-type-filter');
-  app.filterWorks('music');
-  app.searchWorks('CLOUD');
+  assert.equal(type.getAttribute('onchange'), null);
+  assert.equal(search.getAttribute('oninput'), null);
+  type.value = 'music';
+  type.dispatchEvent(new window.Event('change', { bubbles: true }));
+  search.value = 'CLOUD';
+  search.dispatchEvent(new window.Event('input', { bubbles: true }));
   assert.deepEqual(ids(), ['2']);
   assert.equal(app._allWorks.length, 3);
   assert.equal(document.querySelector('#works-search'), search);

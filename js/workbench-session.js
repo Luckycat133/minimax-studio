@@ -1,4 +1,4 @@
-// Pure session, credential, status, and generation-dispatch helpers across
+// Session, credential, status, and generation-dispatch helpers + controller across
 // Controlled Fixture Mode, Legacy Backend Mode, and Explicit Direct Mode.
 
 const _WORKBENCH_MODES = typeof WORKBENCH_MODE !== 'undefined'
@@ -161,6 +161,241 @@ async function dispatchModelGeneration({
   };
 }
 
+class WorkbenchSessionController {
+  constructor({
+    doc,
+    getMode,
+    getUser,
+    setUser,
+    setQuota,
+    isGenerating,
+    getDirectApi,
+    getBackendApi,
+    getAuthModal,
+    getApiKeyModal,
+    getApiKeyInput,
+    getApiKeyError,
+    getApiStatus,
+    getGenerateBtn,
+    onRenderQuota,
+    onClearQuota,
+    onResetWorksFilters,
+    onToast
+  }) {
+    this.doc = doc;
+    this.getMode = getMode;
+    this.getUser = getUser;
+    this.setUser = setUser;
+    this.setQuota = setQuota;
+    this.isGenerating = isGenerating;
+    this.getDirectApi = getDirectApi;
+    this.getBackendApi = getBackendApi;
+    this.getAuthModal = getAuthModal;
+    this.getApiKeyModal = getApiKeyModal;
+    this.getApiKeyInput = getApiKeyInput;
+    this.getApiKeyError = getApiKeyError;
+    this.getApiStatus = getApiStatus;
+    this.getGenerateBtn = getGenerateBtn;
+    this.onRenderQuota = onRenderQuota;
+    this.onClearQuota = onClearQuota;
+    this.onResetWorksFilters = onResetWorksFilters;
+    this.onToast = onToast;
+    this.authMode = 'login';
+    this.submitting = false;
+  }
+
+  get directMode() {
+    return isDirectWorkbenchMode(this.getMode());
+  }
+
+  get legacyMode() {
+    return this.getMode() === _WORKBENCH_MODES.LEGACY_BACKEND;
+  }
+
+  showApiKeyModal() {
+    if (!this.directMode) return;
+    const modal = this.getApiKeyModal();
+    const input = this.getApiKeyInput();
+    const error = this.getApiKeyError();
+    if (error) error.textContent = '';
+    modal?.classList.add('open');
+    input?.focus();
+  }
+
+  closeApiKeyModal() {
+    const modal = this.getApiKeyModal();
+    if (!modal?.classList.contains('open')) return;
+    const input = this.getApiKeyInput();
+    if (input) input.value = '';
+    modal.classList.remove('open');
+    this.getGenerateBtn()?.focus();
+  }
+
+  submitDirectApiKey() {
+    if (!this.directMode) return;
+    const input = this.getApiKeyInput();
+    const error = this.getApiKeyError();
+    const outcome = applyDirectApiKey(input?.value, this.getDirectApi());
+    if (!outcome.ok) {
+      if (error) error.textContent = outcome.error;
+      return;
+    }
+    this.updateDirectKeyUI();
+    this.closeApiKeyModal();
+    this.onToast?.('API Key 仅在本页有效', 'success');
+  }
+
+  updateDirectKeyUI() {
+    const hasKey = Boolean(this.getDirectApi()?.getApiKey());
+    this.setUser(hasKey ? { username: '直连模式' } : null);
+    const myWorksBtn = this.doc.getElementById('my-works-btn');
+    const logoutBtn = this.doc.getElementById('logout-btn');
+    if (myWorksBtn) myWorksBtn.hidden = true;
+    if (logoutBtn) logoutBtn.textContent = '清除 API Key';
+    this.updateAuthUI(hasKey);
+  }
+
+  async checkAuth() {
+    const backend = this.getBackendApi();
+    if (backend?.isAuthenticated()) {
+      try {
+        const result = await backend.getMe();
+        this.setUser(result.data);
+        this.updateAuthUI(true);
+        return;
+      } catch {
+        backend.clearToken();
+      }
+    }
+    this.setUser(null);
+    this.updateAuthUI(false);
+    this.showAuthModal();
+  }
+
+  showAuthModal() {
+    const modal = this.getAuthModal();
+    if (!modal || !this.legacyMode) return;
+    this.authMode = 'login';
+    this.onResetWorksFilters?.();
+    this.updateAuthModalUI();
+    modal.classList.add('open');
+  }
+
+  closeAuthModal() {
+    this.getAuthModal()?.classList.remove('open');
+  }
+
+  toggleAuthMode() {
+    this.authMode = this.authMode === 'login' ? 'register' : 'login';
+    this.updateAuthModalUI();
+  }
+
+  updateAuthModalUI() {
+    const copy = getAuthModalCopy(this.authMode);
+    const errorEl = this.doc.getElementById('auth-error');
+    if (errorEl) errorEl.textContent = '';
+    for (const id of ['auth-email', 'auth-password', 'auth-username']) {
+      const input = this.doc.getElementById(id);
+      if (input) input.value = '';
+    }
+    const set = (id, text) => { const el = this.doc.getElementById(id); if (el) el.textContent = text; };
+    set('auth-modal-title', copy.title);
+    set('auth-submit-btn', copy.submitText);
+    set('auth-switch-text', copy.switchText);
+    set('auth-switch-link', copy.switchAction);
+    const group = this.doc.getElementById('auth-username-group');
+    if (group) group.style.display = copy.usernameDisplay;
+  }
+
+  async handleAuthSubmit() {
+    if (this.submitting || !this.legacyMode) return;
+    const errorEl = this.doc.getElementById('auth-error');
+    const check = validateAuthCredentials({
+      authMode: this.authMode,
+      email: this.doc.getElementById('auth-email')?.value,
+      password: this.doc.getElementById('auth-password')?.value,
+      username: this.doc.getElementById('auth-username')?.value
+    });
+    if (!check.valid) {
+      if (errorEl) errorEl.textContent = check.error;
+      return;
+    }
+
+    this.submitting = true;
+    try {
+      const backend = this.getBackendApi();
+      const result = this.authMode === 'login'
+        ? await backend.login(check.email, check.password)
+        : await backend.register(check.email, check.username, check.password);
+      this.setUser(result.data.user);
+      this.updateAuthUI(true);
+      this.closeAuthModal();
+      await this.loadQuota();
+      this.onToast?.(getAuthModalCopy(this.authMode).successToast, 'success');
+    } catch (error) {
+      if (errorEl) errorEl.textContent = error.message || '操作失败';
+    } finally {
+      this.submitting = false;
+    }
+  }
+
+  updateAuthUI(isAuthenticated) {
+    const userMenu = this.doc.getElementById('user-menu');
+    const userName = this.doc.getElementById('user-name');
+    const user = this.getUser();
+    if (userMenu) {
+      userMenu.style.display = isAuthenticated ? 'flex' : 'none';
+      if (userName && user) userName.textContent = user.username || '用户';
+    }
+    this.updateApiStatus();
+  }
+
+  updateApiStatus() {
+    if (!this.directMode && !this.legacyMode) return;
+    const apiStatus = this.getApiStatus();
+    const dot = apiStatus?.querySelector('.status-dot');
+    const text = apiStatus?.querySelector('span:last-child');
+    if (!dot || !text) return;
+    const status = getWorkbenchConnectionStatus({ directMode: this.directMode, user: this.getUser() });
+    dot.className = status.dotClass;
+    text.textContent = status.text;
+  }
+
+  async loadQuota() {
+    if (!this.getUser() || !this.legacyMode) return;
+    try {
+      const result = await this.getBackendApi().getQuota();
+      this.setQuota(result.data);
+      this.onRenderQuota?.(result.data);
+    } catch (error) {
+      console.error('Failed to load quota:', error.message);
+    }
+  }
+
+  async handleLogout() {
+    if (this.isGenerating()) {
+      this.onToast?.('请等待当前生成结束', 'info');
+      return;
+    }
+    if (this.directMode) {
+      const cleared = clearDirectApiKey(this.getDirectApi());
+      if (!cleared.ok) { this.onToast?.(cleared.error, 'error'); return; }
+      this.updateDirectKeyUI();
+      this.showApiKeyModal();
+      this.onToast?.('API Key 已清除', 'info');
+      return;
+    }
+    if (!this.legacyMode) return;
+    await this.getBackendApi().logout();
+    this.setUser(null);
+    this.setQuota(null);
+    this.updateAuthUI(false);
+    this.onClearQuota?.();
+    this.showAuthModal();
+    this.onToast?.('已退出登录', 'info');
+  }
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     isDirectWorkbenchMode,
@@ -172,6 +407,7 @@ if (typeof module !== 'undefined' && module.exports) {
     clearDirectApiKey,
     computeStudioActionVisibility,
     clearExpiredStudioHandle,
-    dispatchModelGeneration
+    dispatchModelGeneration,
+    WorkbenchSessionController
   };
 }

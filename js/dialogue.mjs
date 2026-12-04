@@ -5,10 +5,11 @@ import { sampleProject, editLine, checkLine, zipFiles, MAX_INPUT_BYTES } from '.
 import { QUEUE_JOB_LABELS, statusLabel, loadProductionDraft, saveProductionDraft, filterDialogueStates, summarizeCastRoles, previewDialogueImport, restoreQueueRecords, saveQueueRecords, selectVisibleQueueJobs, summarizeQueueState, validateJobRecovery, describeProviderStatus } from './dialogue-state.mjs';
 
 const $ = id => document.getElementById(id);
+const browserStorage = () => { try { return window.localStorage; } catch { return null; } };
 const assets = new Map(), audioURLs = new Map(), audioStore = new AudioStore(), unpersistedAssets = new Set();
 let restoreEpoch = 0;
 let unsavedAudio = false, pendingAudio = false, service = { enabled: false, reason: '未连接本地生成服务' };
-const initialDraft = loadProductionDraft(localStorage);
+const initialDraft = loadProductionDraft(browserStorage());
 let production = initialDraft.production;
 let project = production.project;
 let selectedId = project.lines[0].line_id, pendingImport = null, pendingArchiveAssets = null, dirty = false;
@@ -21,7 +22,7 @@ const selected = () => project.lines.find(line => line.line_id === selectedId);
 const node = (tag, className, text) => { const el = document.createElement(tag); if (className) el.className = className; if (text !== undefined) el.textContent = text; return el; };
 function notify(message, error = false) { $('notice').textContent = message; $('notice').classList.toggle('error', error); }
 function persist() {
-  const saved = saveProductionDraft(localStorage, production, storedSnapshot);
+  const saved = saveProductionDraft(browserStorage(), production, storedSnapshot);
   unpersisted = !saved.ok;
   storedSnapshot = saved.storedSnapshot;
   $('storage-status').textContent = saved.statusMessage;
@@ -269,7 +270,7 @@ function queuedItem(line, current = fingerprint(production, line.line_id)) {
   return { line_id: line.line_id, revision: line.revision, fingerprint: current, operation_id: operationId(), session_id: service.session_id ?? null };
 }
 function renderQueue(jobs, meta) {
-  const savedQueue = saveQueueRecords(localStorage, jobs, storedQueueSnapshot, queueStorageBlocked);
+  const savedQueue = saveQueueRecords(browserStorage(), jobs, storedQueueSnapshot, queueStorageBlocked);
   unpersistedQueue = !savedQueue.ok;
   storedQueueSnapshot = savedQueue.storedQueueSnapshot;
   queueStorageBlocked = savedQueue.queueStorageBlocked;
@@ -340,7 +341,6 @@ async function refreshService() {
   $('provider-title').textContent = banner.title;
   $('provider-description').textContent = banner.description;
   $('provider-badge').textContent = banner.badge;
-  $('generate-line-btn').disabled = !service.enabled || !production.cast.find(item => item.character === selected().character)?.voice_id;
   $('generate-line-btn').textContent = banner.generateLabel;
   renderQueue(queue.jobs, { running: queue.running, paused: queue.paused });
 }
@@ -350,7 +350,7 @@ function initializeProduction() {
   for (const [id, label] of VOICES) { const option = node('option', '', label); option.value = id; $('cast-voice').append(option); }
   const labels = ['自动', '高兴', '悲伤', '生气', '害怕', '厌恶', '惊讶', '平静', '流畅'];
   EMOTIONS.forEach((value, index) => { const option = node('option', '', labels[index]); option.value = value; $('cast-emotion').append(option); });
-  const restoredQueue = restoreQueueRecords(localStorage);
+  const restoredQueue = restoreQueueRecords(browserStorage());
   storedQueueSnapshot = restoredQueue.storedQueueSnapshot;
   queueStorageBlocked = restoredQueue.queueStorageBlocked;
   queue.jobs = restoredQueue.jobs;

@@ -5,9 +5,9 @@ Read `README.md` and `.agents/SKILLS.md` before substantive work. Use the projec
 ## Repository entry points & boundaries
 
 - **Voice-production workspace (active candidate)**: `dialogue.html`, `css/dialogue.css`, `js/dialogue.mjs`, `js/dialogue-core.mjs`, `js/dialogue-state.mjs`, `js/production-core.mjs`, `js/production-storage.mjs`, `js/production-queue.mjs`.
-- **Loopback speech service**: `server/dialogue-server.mjs` and `server/dialogue-provider.mjs` (`/api/dialogue/*`, generation disabled by default; requires explicit local enablement and budget for live speech).
-- **Packaging scripts**: `scripts/build_pages.py` (explicit public allowlist into fresh `_site/`) and `scripts/build_offline.py` (standalone offline voice-workspace HTML).
-- **Legacy multimodal workbench (maintenance mode)**: `index.html`, `js/app.js`, `js/workbench-mode.js`, `js/workbench-session.js`, `js/works-gallery.js`, `js/api.js`, `js/backend-api.js`, `js/models.js`, `js/templates.js`. The zero-quota `server/studio-server.mjs` runs this UI with local fixtures. Legacy `server/server.js` auth/works and the separate `/api/dialogue/*` are not part of the new controlled contract.
+- **Loopback speech & fixture services**: `server/dialogue-server.mjs`, `server/dialogue-provider.mjs` (`/api/dialogue/*`, generation disabled by default), `server/studio-server.mjs` (zero-quota multimodal fixtures), and shared `server/loopback-http.mjs`.
+- **Packaging scripts**: `scripts/build_pages.py` (27-file explicit public allowlist into fresh `_site/`) and `scripts/build_offline.py` (standalone offline voice-workspace HTML).
+- **Multimodal workbench**: `index.html`, `js/app.js`, `js/workbench-mode.js`, `js/workbench-session.js`, `js/works-gallery.js`, `js/config-panel.js`, `js/result-viewer.js`, `js/studio-runner.js`, `js/model-adapters.js`, `js/models.js`, `js/api.js`, `js/backend-api.js`, `js/templates.js`, `js/utils.js`. Legacy `server/server.js` auth/works and the separate `/api/dialogue/*` are not part of the controlled fixture contract.
 - **Safety boundary**: Never trigger live paid MiniMax API calls or expose real API keys (`server/.env`, `minimax_api_key`, `server/data/minimax.db`) unless explicitly authorized.
 
 ## Verification commands

@@ -1,108 +1,130 @@
-const LOCAL_WORKBENCH_MODELS = new Set(['image', 'speech', 'music', 'lyrics', 'chat', 'video']);
-const AVAILABLE_MODELS = new Set(['image', 'speech', 'music', 'lyrics']);
+// Declarative multimodal catalog & error code definitions for MiniMax Studio.
 
-const ADVANCED_PARAM_KEYS = Object.freeze([
-  'seed',
-  'prompt_optimizer',
-  'aigc_watermark',
-  'style_type',
-  'style_weight',
-  'language_boost',
-  'output_format',
-  'subtitle_enable',
-  'lyrics_optimizer',
-  'is_instrumental',
-  'bitrate',
-  'sample_rate',
-  'audio_format',
-  'response_format',
-  'subject_reference_image'
+const _MODEL_ADAPTERS = typeof optionsFromPairs === 'function'
+  ? {
+      LOCAL_WORKBENCH_MODELS,
+      AVAILABLE_MODELS,
+      ADVANCED_PARAM_KEYS,
+      optionsFromPairs,
+      selectField,
+      audioOutputFormatField,
+      audioFormatField,
+      audioSampleRateField,
+      audioBitrateField,
+      parseAudioGenerationResponse,
+      buildImageRequest,
+      parseImageResponse,
+      buildSpeechRequestPayload,
+      buildMusicRequestPayload,
+      buildChatRequestPayload,
+      parseChatResponse,
+      buildLyricsRequestPayload,
+      parseLyricsResponse,
+      isModelSupported,
+      isParamConditionMet,
+      coerceParamInputValue,
+      getResetParamValue,
+      validateGenerationParams
+    }
+  : require('./model-adapters.js');
+
+const IMAGE_MODELS = _MODEL_ADAPTERS.optionsFromPairs([
+  ['image-01', 'image-01（标准）'],
+  ['image-01-live', 'image-01-live（画风）']
 ]);
 
-const selectField = (label, defaultValue, options, extra = {}) => ({
-  type: 'select',
-  label,
-  default: defaultValue,
-  options,
-  ...extra
-});
-
-const audioOutputFormatField = () => selectField('输出格式', 'url', [
-  { value: 'url', label: 'URL' },
-  { value: 'hex', label: 'Hex' }
+const IMAGE_MODES = _MODEL_ADAPTERS.optionsFromPairs([
+  ['t2i', '文生图'],
+  ['i2i', '图生图']
 ]);
 
-const audioFormatField = (formats) => selectField(
-  '音频格式',
-  'mp3',
-  formats.map(format => ({ value: format, label: format.toUpperCase() }))
-);
+const IMAGE_ASPECT_RATIOS = _MODEL_ADAPTERS.optionsFromPairs([
+  ['1:1', '1:1 (1024×1024)'],
+  ['16:9', '16:9 (1280×720)'],
+  ['4:3', '4:3 (1152×864)'],
+  ['3:2', '3:2 (1248×832)'],
+  ['2:3', '2:3 (832×1248)'],
+  ['3:4', '3:4 (864×1152)'],
+  ['9:16', '9:16 (720×1280)'],
+  ['21:9', '21:9 (1344×576)']
+]);
 
-const audioSampleRateField = (defaultRate, rates) => selectField(
-  '采样率',
-  String(defaultRate),
-  rates.map(rate => ({ value: String(rate), label: `${rate} Hz` }))
-);
+const IMAGE_STYLES = _MODEL_ADAPTERS.optionsFromPairs([
+  ['', '不设置'],
+  ['anime', '动漫 anime'],
+  ['photorealistic', '写实 photorealistic'],
+  ['3d', '3D 3d'],
+  ['illustration', '插画 illustration'],
+  ['watercolor', '水彩 watercolor']
+]);
 
-const audioBitrateField = (defaultBitrate) => selectField(
-  '比特率',
-  String(defaultBitrate),
-  [32000, 64000, 128000, 256000].map(bps => ({
-    value: String(bps),
-    label: `${bps / 1000} kbps`
-  }))
-);
+const SPEECH_MODELS = _MODEL_ADAPTERS.optionsFromPairs([
+  ['speech-2.8-hd', 'speech-2.8-hd（高清）'],
+  ['speech-2.8-turbo', 'speech-2.8-turbo（快速）'],
+  ['speech-2.6-hd', 'speech-2.6-hd'],
+  ['speech-2.6-turbo', 'speech-2.6-turbo']
+]);
 
-const parseBaseResponseError = (data) => {
-  if (data && data.base_resp && data.base_resp.status_code !== 0) {
-    return { success: false, error: data.base_resp.status_msg || '请求失败' };
-  }
-  return null;
-};
+const SPEECH_VOICES = _MODEL_ADAPTERS.optionsFromPairs([
+  ['male-qn-qingse', '青涩青年'],
+  ['male-qn-jingying', '精英青年'],
+  ['male-qn-badao', '霸道青年'],
+  ['male-qn-daxuesheng', '青年大学生'],
+  ['female-shaonv', '少女'],
+  ['female-yujie', '御姐'],
+  ['female-chengshu', '成熟女性'],
+  ['female-tianmei', '甜美女性'],
+  ['clever_boy', '聪明男童'],
+  ['cute_boy', '可爱男童'],
+  ['lovely_girl', '萌萌女童'],
+  ['Chinese (Mandarin)_News_Anchor', '新闻女声'],
+  ['Chinese (Mandarin)_Gentleman', '温润男声'],
+  ['Chinese (Mandarin)_Warm_Bestie', '温暖闺蜜'],
+  ['Chinese (Mandarin)_Sweet_Lady', '甜美女声'],
+  ['Chinese (Mandarin)_Lyrical_Voice', '抒情男声'],
+  ['English_Graceful_Lady', 'Graceful Lady (英文)'],
+  ['English_Persuasive_Man', 'Persuasive Man (英文)'],
+  ['English_Lucky_Robot', 'Lucky Robot (英文)'],
+  ['Japanese_Whisper_Belle', 'Whisper Belle (日文)']
+]);
 
-const parseAudioGenerationResponse = (data, { includeSubtitle = false } = {}) => {
-  const baseError = parseBaseResponseError(data);
-  if (baseError) return baseError;
-  const result = {
-    success: true,
-    type: 'audio',
-    audioHex: data.data?.audio || null,
-    status: data.data?.status,
-    extraInfo: data.extra_info || {},
-    traceId: data.trace_id
-  };
-  if (includeSubtitle && data.data?.subtitle_file) {
-    result.subtitleUrl = data.data.subtitle_file;
-  }
-  return result;
-};
+const SPEECH_EMOTIONS = _MODEL_ADAPTERS.optionsFromPairs([
+  ['', '自动'],
+  ['happy', '高兴'],
+  ['sad', '悲伤'],
+  ['angry', '愤怒'],
+  ['fearful', '害怕'],
+  ['disgusted', '厌恶'],
+  ['surprised', '惊讶'],
+  ['calm', '中性'],
+  ['fluent', '生动'],
+  ['whisper', '低语']
+]);
 
-const IMAGE_MODELS = [
-  { value: 'image-01', label: 'image-01（标准）' },
-  { value: 'image-01-live', label: 'image-01-live（画风）' }
-];
+const LANGUAGE_BOOST_OPTIONS = _MODEL_ADAPTERS.optionsFromPairs([
+  ['', '不设置'],
+  ['anime', '动漫 anime'],
+  ['auto', '自动'],
+  ['Chinese', '中文'],
+  ['English', '英文'],
+  ['Japanese', '日文'],
+  ['Korean', '韩文']
+]);
 
-const IMAGE_MODES = [
-  { value: 't2i', label: '文生图' },
-  { value: 'i2i', label: '图生图' }
-];
+const MUSIC_MODELS = _MODEL_ADAPTERS.optionsFromPairs([
+  ['music-2.6', '🎵 music-2.6（推荐）']
+]);
 
-const SPEECH_MODELS = [
-  { value: 'speech-2.8-hd', label: 'speech-2.8-hd（高清）' },
-  { value: 'speech-2.8-turbo', label: 'speech-2.8-turbo（快速）' },
-  { value: 'speech-2.6-hd', label: 'speech-2.6-hd' },
-  { value: 'speech-2.6-turbo', label: 'speech-2.6-turbo' }
-];
+const CHAT_MODELS = _MODEL_ADAPTERS.optionsFromPairs([
+  ['MiniMax-M2.7', 'MiniMax-M2.7（推荐）'],
+  ['MiniMax-Text-01', 'MiniMax-Text-01'],
+  ['abab6.5s-chat', 'abab6.5s-chat']
+]);
 
-const MUSIC_MODELS = [
-  { value: 'music-2.6', label: '🎵 music-2.6（推荐）' }
-];
-
-const CHAT_MODELS = [
-  { value: 'MiniMax-M2.7', label: 'MiniMax-M2.7（推荐）' },
-  { value: 'MiniMax-Text-01', label: 'MiniMax-Text-01' },
-  { value: 'abab6.5s-chat', label: 'abab6.5s-chat' }
-];
+const LYRICS_MODES = _MODEL_ADAPTERS.optionsFromPairs([
+  ['write_full_song', '写完整歌曲'],
+  ['edit', '编辑/续写歌词']
+]);
 
 const MODEL_CONFIGS = {
   image: {
@@ -123,8 +145,8 @@ const MODEL_CONFIGS = {
         required: true,
         maxLength: 1500
       },
-      model: selectField('模型', 'image-01', IMAGE_MODELS, { required: true }),
-      mode: selectField('生成模式', 't2i', IMAGE_MODES),
+      model: _MODEL_ADAPTERS.selectField('模型', 'image-01', IMAGE_MODELS, { required: true }),
+      mode: _MODEL_ADAPTERS.selectField('生成模式', 't2i', IMAGE_MODES),
       subject_reference_image: {
         type: 'file',
         label: '参考图片（图生图）',
@@ -132,45 +154,11 @@ const MODEL_CONFIGS = {
         condition: { field: 'mode', value: 'i2i' },
         maxSize: 10 * 1024 * 1024
       },
-      aspect_ratio: selectField('宽高比', '1:1', [
-        { value: '1:1', label: '1:1 (1024×1024)' },
-        { value: '16:9', label: '16:9 (1280×720)' },
-        { value: '4:3', label: '4:3 (1152×864)' },
-        { value: '3:2', label: '3:2 (1248×832)' },
-        { value: '2:3', label: '2:3 (832×1248)' },
-        { value: '3:4', label: '3:4 (864×1152)' },
-        { value: '9:16', label: '9:16 (720×1280)' },
-        { value: '21:9', label: '21:9 (1344×576)' }
-      ]),
-      n: {
-        type: 'number',
-        label: '生成数量',
-        default: 1,
-        min: 1,
-        max: 9
-      },
-      response_format: selectField('返回格式', 'url', [
-        { value: 'url', label: 'URL' },
-        { value: 'base64', label: 'Base64' }
-      ]),
-      prompt_optimizer: {
-        type: 'checkbox',
-        label: '开启 Prompt 自动优化',
-        default: false
-      },
-      style_type: selectField(
-        '画风风格（仅 image-01-live）',
-        '',
-        [
-          { value: '', label: '不设置' },
-          { value: 'anime', label: '动漫 anime' },
-          { value: 'photorealistic', label: '写实 photorealistic' },
-          { value: '3d', label: '3D 3d' },
-          { value: 'illustration', label: '插画 illustration' },
-          { value: 'watercolor', label: '水彩 watercolor' }
-        ],
-        { condition: { field: 'model', value: 'image-01-live' } }
-      ),
+      aspect_ratio: _MODEL_ADAPTERS.selectField('宽高比', '1:1', IMAGE_ASPECT_RATIOS),
+      n: { type: 'number', label: '生成数量', default: 1, min: 1, max: 9 },
+      response_format: _MODEL_ADAPTERS.selectField('返回格式', 'url', _MODEL_ADAPTERS.optionsFromPairs([['url', 'URL'], ['base64', 'Base64']])),
+      prompt_optimizer: { type: 'checkbox', label: '开启 Prompt 自动优化', default: false },
+      style_type: _MODEL_ADAPTERS.selectField('画风风格（仅 image-01-live）', '', IMAGE_STYLES, { condition: { field: 'model', value: 'image-01-live' } }),
       style_weight: {
         type: 'range',
         label: '画风权重（仅 image-01-live）',
@@ -180,50 +168,10 @@ const MODEL_CONFIGS = {
         step: 0.01,
         condition: { field: 'model', value: 'image-01-live' }
       },
-      seed: {
-        type: 'number',
-        label: '随机种子（可选）',
-        min: 0,
-        optional: true
-      }
+      seed: { type: 'number', label: '随机种子（可选）', min: 0, optional: true }
     },
-    buildRequest(params) {
-      const body = {
-        model: params.model || 'image-01',
-        prompt: params.prompt,
-        aspect_ratio: params.aspect_ratio || '1:1',
-        n: params.n || 1,
-        response_format: params.response_format || 'url',
-        prompt_optimizer: params.prompt_optimizer || false
-      };
-      if (params.seed) body.seed = params.seed;
-      if (params.model === 'image-01-live' && params.style_type) {
-        body.style = {
-          style_type: params.style_type,
-          style_weight: params.style_weight || 0.8
-        };
-      }
-      if (params.mode === 'i2i' && params.subject_reference_image) {
-        body.subject_reference = [
-          {
-            type: 'character',
-            image_file: params.subject_reference_image
-          }
-        ];
-      }
-      return body;
-    },
-    parseResponse(data) {
-      const baseError = parseBaseResponseError(data);
-      if (baseError) return baseError;
-      return {
-        success: true,
-        type: 'image',
-        images: data.data?.image_urls || data.data?.image_base64 || [],
-        metadata: data.metadata || {},
-        taskId: data.id
-      };
-    }
+    buildRequest: _MODEL_ADAPTERS.buildImageRequest,
+    parseResponse: _MODEL_ADAPTERS.parseImageResponse
   },
 
   speech: {
@@ -243,105 +191,20 @@ const MODEL_CONFIGS = {
         required: true,
         maxLength: 10000
       },
-      model: selectField('模型', 'speech-2.8-hd', SPEECH_MODELS, { required: true }),
-      voice_id: selectField('音色', 'female-shaonv', [
-        { value: 'male-qn-qingse', label: '青涩青年' },
-        { value: 'male-qn-jingying', label: '精英青年' },
-        { value: 'male-qn-badao', label: '霸道青年' },
-        { value: 'male-qn-daxuesheng', label: '青年大学生' },
-        { value: 'female-shaonv', label: '少女' },
-        { value: 'female-yujie', label: '御姐' },
-        { value: 'female-chengshu', label: '成熟女性' },
-        { value: 'female-tianmei', label: '甜美女性' },
-        { value: 'clever_boy', label: '聪明男童' },
-        { value: 'cute_boy', label: '可爱男童' },
-        { value: 'lovely_girl', label: '萌萌女童' },
-        { value: 'Chinese (Mandarin)_News_Anchor', label: '新闻女声' },
-        { value: 'Chinese (Mandarin)_Gentleman', label: '温润男声' },
-        { value: 'Chinese (Mandarin)_Warm_Bestie', label: '温暖闺蜜' },
-        { value: 'Chinese (Mandarin)_Sweet_Lady', label: '甜美女声' },
-        { value: 'Chinese (Mandarin)_Lyrical_Voice', label: '抒情男声' },
-        { value: 'English_Graceful_Lady', label: 'Graceful Lady (英文)' },
-        { value: 'English_Persuasive_Man', label: 'Persuasive Man (英文)' },
-        { value: 'English_Lucky_Robot', label: 'Lucky Robot (英文)' },
-        { value: 'Japanese_Whisper_Belle', label: 'Whisper Belle (日文)' }
-      ], { required: true }),
-      speed: {
-        type: 'range',
-        label: '语速',
-        default: 1,
-        min: 0.5,
-        max: 2,
-        step: 0.1
-      },
-      vol: {
-        type: 'range',
-        label: '音量',
-        default: 1,
-        min: 0.1,
-        max: 10,
-        step: 0.1
-      },
-      pitch: {
-        type: 'range',
-        label: '语调',
-        default: 0,
-        min: -12,
-        max: 12,
-        step: 1
-      },
-      emotion: selectField('情绪', '', [
-        { value: '', label: '自动' },
-        { value: 'happy', label: '高兴' },
-        { value: 'sad', label: '悲伤' },
-        { value: 'angry', label: '愤怒' },
-        { value: 'fearful', label: '害怕' },
-        { value: 'disgusted', label: '厌恶' },
-        { value: 'surprised', label: '惊讶' },
-        { value: 'calm', label: '中性' },
-        { value: 'fluent', label: '生动' },
-        { value: 'whisper', label: '低语' }
-      ]),
-      audio_format: audioFormatField(['mp3', 'wav', 'flac', 'pcm']),
-      sample_rate: audioSampleRateField(32000, [8000, 16000, 22050, 24000, 32000, 44100]),
-      bitrate: audioBitrateField(128000),
-      language_boost: selectField('语言增强', '', [
-        { value: '', label: '不设置' },
-        { value: 'anime', label: '动漫 anime' },
-        { value: 'auto', label: '自动' },
-        { value: 'Chinese', label: '中文' },
-        { value: 'English', label: '英文' },
-        { value: 'Japanese', label: '日文' },
-        { value: 'Korean', label: '韩文' }
-      ]),
-      output_format: audioOutputFormatField()
+      model: _MODEL_ADAPTERS.selectField('模型', 'speech-2.8-hd', SPEECH_MODELS, { required: true }),
+      voice_id: _MODEL_ADAPTERS.selectField('音色', 'female-shaonv', SPEECH_VOICES, { required: true }),
+      speed: { type: 'range', label: '语速', default: 1, min: 0.5, max: 2, step: 0.1 },
+      vol: { type: 'range', label: '音量', default: 1, min: 0.1, max: 10, step: 0.1 },
+      pitch: { type: 'range', label: '语调', default: 0, min: -12, max: 12, step: 1 },
+      emotion: _MODEL_ADAPTERS.selectField('情绪', '', SPEECH_EMOTIONS),
+      audio_format: _MODEL_ADAPTERS.audioFormatField(['mp3', 'wav', 'flac', 'pcm']),
+      sample_rate: _MODEL_ADAPTERS.audioSampleRateField(32000, [8000, 16000, 22050, 24000, 32000, 44100]),
+      bitrate: _MODEL_ADAPTERS.audioBitrateField(128000),
+      language_boost: _MODEL_ADAPTERS.selectField('语言增强', '', LANGUAGE_BOOST_OPTIONS),
+      output_format: _MODEL_ADAPTERS.audioOutputFormatField()
     },
-    buildRequest(params) {
-      const body = {
-        model: params.model || 'speech-2.8-hd',
-        text: params.text,
-        stream: false,
-        voice_setting: {
-          voice_id: params.voice_id || 'female-shaonv',
-          speed: parseFloat(params.speed) || 1,
-          vol: parseFloat(params.vol) || 1,
-          pitch: parseInt(params.pitch) || 0
-        },
-        audio_setting: {
-          sample_rate: parseInt(params.sample_rate) || 32000,
-          bitrate: parseInt(params.bitrate) || 128000,
-          format: params.audio_format || 'mp3',
-          channel: 1
-        },
-        output_format: params.output_format || 'url'
-      };
-      if (params.emotion) body.voice_setting.emotion = params.emotion;
-      if (params.language_boost) body.language_boost = params.language_boost;
-      return body;
-    },
-    parseResponse(data) {
-      return parseAudioGenerationResponse(data, { includeSubtitle: true });
-    }
+    buildRequest: _MODEL_ADAPTERS.buildSpeechRequestPayload,
+    parseResponse: data => _MODEL_ADAPTERS.parseAudioGenerationResponse(data, { includeSubtitle: true })
   },
 
   music: {
@@ -361,7 +224,7 @@ const MODEL_CONFIGS = {
         required: true,
         maxLength: 2000
       },
-      model: selectField('模型', 'music-2.6', MUSIC_MODELS, { required: true }),
+      model: _MODEL_ADAPTERS.selectField('模型', 'music-2.6', MUSIC_MODELS, { required: true }),
       lyrics: {
         type: 'textarea',
         label: '歌词',
@@ -369,43 +232,15 @@ const MODEL_CONFIGS = {
         maxLength: 3500,
         optional: true
       },
-      is_instrumental: {
-        type: 'checkbox',
-        label: '纯音乐（无人声）',
-        default: false
-      },
-      lyrics_optimizer: {
-        type: 'checkbox',
-        label: '自动生成歌词（歌词为空时根据描述自动生成）',
-        default: false
-      },
-      audio_format: audioFormatField(['mp3', 'wav', 'pcm']),
-      sample_rate: audioSampleRateField(44100, [16000, 24000, 32000, 44100]),
-      bitrate: audioBitrateField(256000),
-      output_format: audioOutputFormatField()
+      is_instrumental: { type: 'checkbox', label: '纯音乐（无人声）', default: false },
+      lyrics_optimizer: { type: 'checkbox', label: '自动生成歌词（歌词为空时根据描述自动生成）', default: false },
+      audio_format: _MODEL_ADAPTERS.audioFormatField(['mp3', 'wav', 'pcm']),
+      sample_rate: _MODEL_ADAPTERS.audioSampleRateField(44100, [16000, 24000, 32000, 44100]),
+      bitrate: _MODEL_ADAPTERS.audioBitrateField(256000),
+      output_format: _MODEL_ADAPTERS.audioOutputFormatField()
     },
-    buildRequest(params) {
-      const body = {
-        model: params.model || 'music-2.6',
-        prompt: params.prompt,
-        is_instrumental: params.is_instrumental || false,
-        lyrics_optimizer: params.lyrics_optimizer || false,
-        stream: false,
-        output_format: params.output_format || 'url',
-        audio_setting: {
-          sample_rate: parseInt(params.sample_rate) || 44100,
-          bitrate: parseInt(params.bitrate) || 256000,
-          format: params.audio_format || 'mp3'
-        }
-      };
-      if (params.lyrics && !params.is_instrumental) {
-        body.lyrics = params.lyrics;
-      }
-      return body;
-    },
-    parseResponse(data) {
-      return parseAudioGenerationResponse(data);
-    }
+    buildRequest: _MODEL_ADAPTERS.buildMusicRequestPayload,
+    parseResponse: data => _MODEL_ADAPTERS.parseAudioGenerationResponse(data)
   },
 
   chat: {
@@ -425,59 +260,13 @@ const MODEL_CONFIGS = {
         required: true,
         maxLength: 8000
       },
-      model: selectField('模型', 'MiniMax-M2.7', CHAT_MODELS, { required: true }),
-      temperature: {
-        type: 'range',
-        label: '温度 (Temperature)',
-        default: 0.7,
-        min: 0,
-        max: 1,
-        step: 0.1
-      },
-      top_p: {
-        type: 'range',
-        label: 'Top P',
-        default: 0.95,
-        min: 0,
-        max: 1,
-        step: 0.05
-      },
-      max_tokens: {
-        type: 'number',
-        label: '最大输出长度',
-        default: 4096,
-        min: 1,
-        max: 32768
-      }
+      model: _MODEL_ADAPTERS.selectField('模型', 'MiniMax-M2.7', CHAT_MODELS, { required: true }),
+      temperature: { type: 'range', label: '温度 (Temperature)', default: 0.7, min: 0, max: 1, step: 0.1 },
+      top_p: { type: 'range', label: 'Top P', default: 0.95, min: 0, max: 1, step: 0.05 },
+      max_tokens: { type: 'number', label: '最大输出长度', default: 4096, min: 1, max: 32768 }
     },
-    buildRequest(params) {
-      const messages = [];
-      if (params._chatHistory && params._chatHistory.length > 0) {
-        messages.push(...params._chatHistory);
-      }
-      messages.push({ role: 'user', content: params.messages });
-      return {
-        model: params.model || 'MiniMax-M2.7',
-        messages,
-        temperature: parseFloat(params.temperature) || 0.7,
-        top_p: parseFloat(params.top_p) || 0.95,
-        max_tokens: parseInt(params.max_tokens) || 4096
-      };
-    },
-    parseResponse(data) {
-      const baseError = parseBaseResponseError(data);
-      if (baseError) return baseError;
-      const choices = data.choices || [];
-      const content = choices.length > 0 && choices[0].message ? choices[0].message.content : '';
-      return {
-        success: true,
-        type: 'chat',
-        content,
-        model: data.model || '',
-        usage: data.usage || {},
-        choices
-      };
-    }
+    buildRequest: _MODEL_ADAPTERS.buildChatRequestPayload,
+    parseResponse: _MODEL_ADAPTERS.parseChatResponse
   },
 
   video: {
@@ -499,10 +288,7 @@ const MODEL_CONFIGS = {
     apiPath: '/v1/lyrics_generation',
     method: 'POST',
     params: {
-      mode: selectField('生成模式', 'write_full_song', [
-        { value: 'write_full_song', label: '写完整歌曲' },
-        { value: 'edit', label: '编辑/续写歌词' }
-      ], { required: true }),
+      mode: _MODEL_ADAPTERS.selectField('生成模式', 'write_full_song', LYRICS_MODES, { required: true }),
       prompt: {
         type: 'textarea',
         label: '提示词',
@@ -523,72 +309,10 @@ const MODEL_CONFIGS = {
         optional: true
       }
     },
-    buildRequest(params) {
-      const body = {
-        mode: params.mode || 'write_full_song'
-      };
-      if (params.prompt) body.prompt = params.prompt;
-      if (params.mode === 'edit' && params.lyrics) body.lyrics = params.lyrics;
-      if (params.title) body.title = params.title;
-      return body;
-    },
-    parseResponse(data) {
-      const baseError = parseBaseResponseError(data);
-      if (baseError) return baseError;
-      return {
-        success: true,
-        type: 'lyrics',
-        title: data.song_title || '',
-        styleTags: data.style_tags || '',
-        lyrics: data.lyrics || ''
-      };
-    }
+    buildRequest: _MODEL_ADAPTERS.buildLyricsRequestPayload,
+    parseResponse: _MODEL_ADAPTERS.parseLyricsResponse
   }
 };
-
-function isModelSupported(modelId, hasLocalStudio = false) {
-  return (hasLocalStudio ? LOCAL_WORKBENCH_MODELS : AVAILABLE_MODELS).has(modelId);
-}
-
-function isParamConditionMet(condition, values = {}) {
-  if (!condition) return true;
-  if (!values || !Object.hasOwn(values, condition.field)) return true;
-  return String(values[condition.field]) === String(condition.value);
-}
-
-function coerceParamInputValue(type, rawValue, checked = false) {
-  if (type === 'checkbox') return Boolean(checked);
-  if (type === 'range') return parseFloat(rawValue);
-  if (type === 'number') return Number(rawValue);
-  return rawValue;
-}
-
-function getResetParamValue(type, paramConfig = {}) {
-  if (type === 'checkbox') return Boolean(paramConfig.default);
-  if (type === 'range') return paramConfig.default || 0;
-  if (type === 'file') return '';
-  return paramConfig.default || '';
-}
-
-function validateGenerationParams(modelId, params = {}, { uploadedImageData = null, conditionValues = params } = {}) {
-  const config = MODEL_CONFIGS[modelId];
-  if (!config) return { valid: false, message: '不支持的模型类型' };
-
-  for (const [key, param] of Object.entries(config.params)) {
-    if (!param.required) continue;
-    const val = params[key];
-    if (!val || (typeof val === 'string' && !val.trim())) {
-      if (!isParamConditionMet(param.condition, conditionValues)) continue;
-      return { valid: false, message: `请填写必填参数：${param.label}` };
-    }
-  }
-
-  if (params.mode === 'i2i' && !uploadedImageData && !params.subject_reference_image) {
-    return { valid: false, message: '图生图模式需要上传参考图片' };
-  }
-
-  return { valid: true, message: '' };
-}
 
 const ERROR_CODES = {
   0: '请求成功',
@@ -606,15 +330,10 @@ const ERROR_CODES = {
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
-    LOCAL_WORKBENCH_MODELS,
-    AVAILABLE_MODELS,
-    ADVANCED_PARAM_KEYS,
+    ..._MODEL_ADAPTERS,
     MODEL_CONFIGS,
     ERROR_CODES,
-    isModelSupported,
-    isParamConditionMet,
-    coerceParamInputValue,
-    getResetParamValue,
-    validateGenerationParams
+    validateGenerationParams: (modelId, params, opts = {}) =>
+      _MODEL_ADAPTERS.validateGenerationParams(modelId, params, { ...opts, configs: opts.configs || MODEL_CONFIGS })
   };
 }

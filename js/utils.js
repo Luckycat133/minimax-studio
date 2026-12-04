@@ -26,12 +26,16 @@ const Utils = {
 
   showToast(message, type = 'info', duration = 3000) {
     const container = document.getElementById('toast-container');
+    if (!container) return;
     const toast = document.createElement('div');
     toast.className = `toast toast-${type}`;
-    toast.innerHTML = `
-      <span class="toast-icon">${type === 'success' ? '✓' : type === 'error' ? '✕' : type === 'warning' ? '⚠' : 'ℹ'}</span>
-      <span class="toast-message">${message}</span>
-    `;
+    const icon = document.createElement('span');
+    icon.className = 'toast-icon';
+    icon.textContent = type === 'success' ? '✓' : type === 'error' ? '✕' : type === 'warning' ? '⚠' : 'ℹ';
+    const text = document.createElement('span');
+    text.className = 'toast-message';
+    text.textContent = String(message ?? '');
+    toast.append(icon, text);
     container.appendChild(toast);
     requestAnimationFrame(() => toast.classList.add('show'));
     setTimeout(() => {
@@ -71,14 +75,14 @@ const Utils = {
     try {
       document.execCommand('copy');
       Utils.showToast('已复制到剪贴板', 'success');
-    } catch (e) {
+    } catch {
       Utils.showToast('复制失败', 'error');
     }
     document.body.removeChild(textarea);
   },
 
   getErrorMessage(error) {
-    if (error.message) return error.message;
+    if (error && error.message) return error.message;
     if (typeof error === 'string') return error;
     return '未知错误';
   },
@@ -88,14 +92,22 @@ const Utils = {
     overlay.className = 'loading-overlay';
     const overlayId = 'loading-' + this.generateId();
     overlay.id = overlayId;
-    overlay.innerHTML = `
-      <div class="loading-content">
-        <div class="loading-spinner"></div>
-        <p class="loading-text">${text}</p>
-        <p class="loading-subtext">这可能需要一些时间，请耐心等待</p>
-        <p class="loading-timer" id="${overlayId}-timer">已等待 0 秒</p>
-      </div>
-    `;
+    const content = document.createElement('div');
+    content.className = 'loading-content';
+    const spinner = document.createElement('div');
+    spinner.className = 'loading-spinner';
+    const mainText = document.createElement('p');
+    mainText.className = 'loading-text';
+    mainText.textContent = String(text ?? '');
+    const subText = document.createElement('p');
+    subText.className = 'loading-subtext';
+    subText.textContent = '这可能需要一些时间，请耐心等待';
+    const timer = document.createElement('p');
+    timer.className = 'loading-timer';
+    timer.id = `${overlayId}-timer`;
+    timer.textContent = '已等待 0 秒';
+    content.append(spinner, mainText, subText, timer);
+    overlay.appendChild(content);
 
     const startTime = Date.now();
     const timerInterval = setInterval(() => {
@@ -124,3 +136,7 @@ const Utils = {
     return div.innerHTML;
   }
 };
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = Utils;
+}

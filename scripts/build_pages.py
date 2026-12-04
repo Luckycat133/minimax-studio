@@ -20,6 +20,7 @@ PUBLIC_FILES = (
     "css/styles.css",
     "css/themes.css",
     "js/polyfills.js",
+    "js/model-adapters.js",
     "js/models.js",
     "js/utils.js",
     "js/templates.js",
@@ -28,6 +29,9 @@ PUBLIC_FILES = (
     "js/workbench-mode.js",
     "js/workbench-session.js",
     "js/works-gallery.js",
+    "js/config-panel.js",
+    "js/result-viewer.js",
+    "js/studio-runner.js",
     "js/app.js",
 )
 

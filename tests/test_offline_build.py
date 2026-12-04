@@ -4,7 +4,7 @@ import unittest
 from html.parser import HTMLParser
 from hashlib import sha256
 from base64 import b64encode
-from scripts.build_offline import build_offline
+from scripts.build_offline import build_offline, inline_esm_modules, strip_static_imports
 
 class InlineContent(HTMLParser):
     def __init__(self):
@@ -49,6 +49,15 @@ class OfflineBuildTests(unittest.TestCase):
             self.assertNotIn("from './dialogue-core.mjs'", parser.script)
             self.assertNotIn('\nexport ', parser.script)
             with self.assertRaises(FileExistsError): build_offline(target)
+
+    def test_multiline_static_imports_and_residual_syntax_fail_closed(self):
+        sample = "import {\n  alpha,\n  beta\n} from './dep.mjs';\nexport const value = 42;\n"
+        self.assertEqual(strip_static_imports(sample), "export const value = 42;\n")
+        bundled = inline_esm_modules([sample], "import {\n  value\n} from './mod.mjs';\nconsole.log(value);\n")
+        self.assertIn("const {value} =", bundled)
+        self.assertNotIn("import ", bundled)
+        with self.assertRaises(ValueError):
+            inline_esm_modules(["export default function unsupported() {}\n"], "console.log(1);\n")
 
     def test_dangling_output_link_does_not_create_its_target(self):
         with tempfile.TemporaryDirectory() as directory:
