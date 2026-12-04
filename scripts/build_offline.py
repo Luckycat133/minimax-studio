@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parent.parent
 def build_offline(destination: Path) -> None:
     html = (ROOT / "dialogue.html").read_text()
     css = "\n".join((ROOT / path).read_text() for path in ("css/styles.css", "css/dialogue.css"))
-    modules = ["dialogue-core.mjs", "production-core.mjs", "production-storage.mjs", "production-queue.mjs"]
+    modules = ["dialogue-core.mjs", "production-core.mjs", "production-storage.mjs", "production-queue.mjs", "dialogue-state.mjs"]
     module_code=[]
     for module in modules:
         original = (ROOT / "js" / module).read_text()

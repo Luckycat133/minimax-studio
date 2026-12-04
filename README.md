@@ -105,18 +105,17 @@ Machine-readable architectural specifications and API documentation adhering to 
 ## Current audit status
 
 Reconciled main `e061f760ec5218d9c0985572c4c242559f4b31d7` with voice candidate
-`e1347b36a6648c27c607f901399031ce9d5b5d89` on 2026-10-07:
+`e1347b36a6648c27c607f901399031ce9d5b5d89` on 2026-10-07, with follow-up maintenance through v0.3.4+:
 
-- root and server package manifests both exist; older audit claims that they are
-  missing are stale;
+- root `package.json` and `package-lock.json` exist for test tooling, while the unused historical `server/package.json` and lockfile were removed in v0.3.4 (`80a1705`);
 - `server/server.js` and the backend business source are still absent;
 - root and `server/` `node_modules` were untracked from HEAD in `7cbcc4a` (historical commits still retain earlier copies until any history cleanup);
 - the recording workflow and guarded local service have synthetic-only tests that never consume quota;
 - the legacy live text/image/video/speech/music flows remain unverified.
 
-The [historical repository audit](REPOSITORY_AUDIT.md) documents the missing
-historical auth/works backend. The new controlled multimodal entry point does not
-claim to restore that service or validate live provider model contracts.
+The [repository audit](REPOSITORY_AUDIT.md) documents the resolved reproducibility
+gates and remaining legacy auth/works backend boundaries. The controlled multimodal
+entry point does not claim to restore that service or validate live provider model contracts.
 
 ## Explicit Direct Mode experiment
 
@@ -133,7 +132,7 @@ appropriate. Text and video in this project are available only as backend fixtur
 
 ## Static Pages publication boundary
 
-GitHub Pages packages only the 20 explicitly allowlisted frontend and documentation files listed in
+GitHub Pages packages only the 23 explicitly allowlisted frontend and documentation files listed in
 `scripts/build_pages.py`. The workflow never uploads the
 repository root, backend, runtime data, dependencies, screenshots, or local settings.
 New public assets require an explicit allowlist change.

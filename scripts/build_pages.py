@@ -13,6 +13,7 @@ PUBLIC_FILES = (
     "css/dialogue.css",
     "js/dialogue.mjs",
     "js/dialogue-core.mjs",
+    "js/dialogue-state.mjs",
     "js/production-core.mjs",
     "js/production-storage.mjs",
     "js/production-queue.mjs",
@@ -25,6 +26,8 @@ PUBLIC_FILES = (
     "js/api.js",
     "js/backend-api.js",
     "js/workbench-mode.js",
+    "js/workbench-session.js",
+    "js/works-gallery.js",
     "js/app.js",
 )
 

@@ -10,6 +10,9 @@ at `0.1.0`.
 
 ## [Unreleased]
 
+- Extract pure session/credential/dispatch helpers (`js/workbench-session.js`), gallery filtering/work-serialization/media-normalization helpers (`js/works-gallery.js`), and deduplicated parameter validation helpers (`js/models.js`) out of `js/app.js`, while preserving the Controlled Fixture, Legacy Backend (`js/backend-api.js`), and Explicit Direct Mode boundaries.
+- Extract pure voice-workspace draft/queue storage conflict guards, crash-recovery transitions, priority windowing, and import preview helpers into `js/dialogue-state.mjs` with full offline single-file bundle compatibility.
+- Align `REPOSITORY_AUDIT.md`, `README.md`, and LLM reference docs with current Node 22 CI gates, v0.3.4 server manifest removal, and the 23-file Pages allowlist; add unit test suites covering the extracted modules.
 - Index pending job identities once per enqueue batch instead of rescanning all historical jobs for every item. Preserve insertion order, recovery operation identity and explicit retries of terminal jobs.
 
 ## [0.3.4] - 2026-12-02

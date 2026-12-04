@@ -8,12 +8,13 @@ MiniMax Studio is an open-source web application designed as an experimental int
 
 - Status: Controlled local fixture workbench; live multimodal provider compatibility is not verified.
 - Architecture State: `npm run studio` serves the default controlled workbench on loopback and does not call MiniMax. The historical auth/works backend (`server/server.js`) remains unrecovered. The separate local voice workspace runs via `node server/dialogue-server.mjs`; generation starts disabled and the service is never packaged for Pages.
-- Safe Static Deploy: GitHub Pages build workflow (`scripts/build_pages.py`) strictly allowlists 19 frontend and documentation files, completely isolating credentials, database files, and backend artifacts.
+- Safe Static Deploy: GitHub Pages build workflow (`scripts/build_pages.py`) strictly allowlists 23 frontend and documentation files, completely isolating credentials, database files, and backend artifacts.
 - Testing: Deterministic python-based static suite (`tests/test_pages_build.py`) validates asset confinement and prevents leaking runtime state.
 
 ## Core Architecture & Components
 
-- Direct Browser Client: Standalone vanilla JavaScript frontend (`index.html`, `js/app.js`, `js/utils.js`, `js/templates.js`, `js/polyfills.js`) with responsive dark/light theme UI.
+- Workbench UI & Controllers: Standalone vanilla JavaScript frontend (`index.html`, `js/app.js`, `js/workbench-mode.js`, `js/workbench-session.js`, `js/works-gallery.js`, `js/utils.js`, `js/templates.js`, `js/polyfills.js`) with responsive dark/light theme UI.
+- Voice-Production Workspace: Standalone ES module workspace (`dialogue.html`, `js/dialogue.mjs`, `js/dialogue-core.mjs`, `js/dialogue-state.mjs`, `js/production-core.mjs`, `js/production-storage.mjs`, `js/production-queue.mjs`).
 - MiniMax Open API Client (`js/api.js`): Browser-native HTTP client making authenticated direct calls to `https://api.minimaxi.com` via Fetch and AbortController.
 - Model Configuration Layer (`js/models.js`): Centralized definitions for request payload schemas, default parameters, validation, and response parsers for each modality.
 - Backend Clients (`js/backend-api.js`): Same-origin fixture operations (start, read, cancel, download recovery) and the separate historical auth/works facade.

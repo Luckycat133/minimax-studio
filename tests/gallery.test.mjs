@@ -4,8 +4,15 @@ import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { JSDOM } from 'jsdom';
 
-const sources = ['utils.js', 'templates.js', 'workbench-mode.js', 'app.js'].map(file =>
-  readFileSync(new URL(`../js/${file}`, import.meta.url), 'utf8')).join('\n');
+const sources = [
+  'models.js',
+  'utils.js',
+  'templates.js',
+  'workbench-mode.js',
+  'workbench-session.js',
+  'works-gallery.js',
+  'app.js'
+].map(file => readFileSync(new URL(`../js/${file}`, import.meta.url), 'utf8')).join('\n');
 
 function gallery(works) {
   const dom = new JSDOM('<div id="works-modal"><div id="works-content"></div></div>');

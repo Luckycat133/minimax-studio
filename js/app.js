@@ -1,6 +1,3 @@
-const LOCAL_WORKBENCH_MODELS = new Set(['image', 'speech', 'music', 'lyrics', 'chat', 'video']);
-const AVAILABLE_MODELS = new Set(['image', 'speech', 'music', 'lyrics']);
-
 class App {
   constructor() {
     this.currentModel = 'image';
@@ -32,12 +29,11 @@ class App {
   }
 
   get directMode() {
-    return this.mode === WORKBENCH_MODE.DIRECT_EXPERIMENT;
+    return isDirectWorkbenchMode(this.mode);
   }
 
   get backendReady() {
-    return this.mode === WORKBENCH_MODE.CONTROLLED_FIXTURE ||
-      this.mode === WORKBENCH_MODE.LEGACY_BACKEND;
+    return isBackendWorkbenchReady(this.mode);
   }
 
   async detectMode() {
@@ -61,9 +57,9 @@ class App {
   connectControlledFixture() {
     let storage;
     try { storage = window.sessionStorage; } catch {}
-    this.localStudio = new StudioOperationAPI({storage});
+    this.localStudio = new StudioOperationAPI({ storage });
     this.apiStatus.textContent = '本地后台 · 演示数据（零额度）';
-    this.navItems.forEach(item => { item.disabled = !LOCAL_WORKBENCH_MODELS.has(item.dataset.model); });
+    this.navItems.forEach(item => { item.disabled = !isModelSupported(item.dataset.model, true); });
     this.updateStudioActions();
   }
 
@@ -87,15 +83,9 @@ class App {
     document.getElementById('apikey-form').addEventListener('submit', event => {
       event.preventDefault();
       if (!this.directMode) return;
-      const key = this.apiKeyInput.value.trim();
-      if (!key) {
-        this.apiKeyError.textContent = '请输入 API Key';
-        return;
-      }
-      try {
-        api.setApiKey(key);
-      } catch {
-        this.apiKeyError.textContent = '当前页面无法配置 API Key';
+      const outcome = applyDirectApiKey(this.apiKeyInput.value, api);
+      if (!outcome.ok) {
+        this.apiKeyError.textContent = outcome.error;
         return;
       }
       this.updateDirectKeyUI();
@@ -239,12 +229,8 @@ class App {
     const authForm = document.getElementById('auth-form');
     const authSwitchLink = document.getElementById('auth-switch-link');
 
-    if (authCloseBtn) {
-      authCloseBtn.addEventListener('click', () => this.closeAuthModal());
-    }
-    if (authBackdrop) {
-      authBackdrop.addEventListener('click', () => this.closeAuthModal());
-    }
+    if (authCloseBtn) authCloseBtn.addEventListener('click', () => this.closeAuthModal());
+    if (authBackdrop) authBackdrop.addEventListener('click', () => this.closeAuthModal());
     if (authForm) {
       authForm.addEventListener('submit', (e) => {
         e.preventDefault();
@@ -266,7 +252,7 @@ class App {
         this.user = result.data;
         this.updateAuthUI(true);
         return;
-      } catch (error) {
+      } catch {
         backendApi.clearToken();
       }
     }
@@ -296,74 +282,53 @@ class App {
   }
 
   updateAuthModalUI() {
+    const copy = getAuthModalCopy(this._authMode);
     const title = document.getElementById('auth-modal-title');
     const usernameGroup = document.getElementById('auth-username-group');
     const submitBtn = document.getElementById('auth-submit-btn');
     const switchText = document.getElementById('auth-switch-text');
     const switchLink = document.getElementById('auth-switch-link');
     const errorEl = document.getElementById('auth-error');
-    const emailInput = document.getElementById('auth-email');
-    const passwordInput = document.getElementById('auth-password');
-    const usernameInput = document.getElementById('auth-username');
 
     if (errorEl) errorEl.textContent = '';
-    if (emailInput) emailInput.value = '';
-    if (passwordInput) passwordInput.value = '';
-    if (usernameInput) usernameInput.value = '';
-
-    if (this._authMode === 'login') {
-      if (title) title.textContent = '登录';
-      if (usernameGroup) usernameGroup.style.display = 'none';
-      if (submitBtn) submitBtn.textContent = '登录';
-      if (switchText) switchText.textContent = '还没有账号？';
-      if (switchLink) switchLink.textContent = '注册';
-    } else {
-      if (title) title.textContent = '注册';
-      if (usernameGroup) usernameGroup.style.display = 'block';
-      if (submitBtn) submitBtn.textContent = '注册';
-      if (switchText) switchText.textContent = '已有账号？';
-      if (switchLink) switchLink.textContent = '登录';
+    for (const id of ['auth-email', 'auth-password', 'auth-username']) {
+      const input = document.getElementById(id);
+      if (input) input.value = '';
     }
+
+    if (title) title.textContent = copy.title;
+    if (usernameGroup) usernameGroup.style.display = copy.usernameDisplay;
+    if (submitBtn) submitBtn.textContent = copy.submitText;
+    if (switchText) switchText.textContent = copy.switchText;
+    if (switchLink) switchLink.textContent = copy.switchAction;
   }
 
   async handleAuthSubmit() {
-    const email = document.getElementById('auth-email')?.value?.trim();
-    const password = document.getElementById('auth-password')?.value;
-    const username = document.getElementById('auth-username')?.value?.trim();
     const errorEl = document.getElementById('auth-error');
+    const check = validateAuthCredentials({
+      authMode: this._authMode,
+      email: document.getElementById('auth-email')?.value,
+      password: document.getElementById('auth-password')?.value,
+      username: document.getElementById('auth-username')?.value
+    });
 
-    if (!email || !password) {
-      if (errorEl) errorEl.textContent = '请填写邮箱和密码';
+    if (!check.valid) {
+      if (errorEl) errorEl.textContent = check.error;
       return;
     }
 
     try {
-      let result;
-      if (this._authMode === 'login') {
-        result = await backendApi.login(email, password);
-      } else {
-        if (!username || username.length < 3) {
-          if (errorEl) errorEl.textContent = '用户名至少3个字符';
-          return;
-        }
-        if (password.length < 8) {
-          if (errorEl) errorEl.textContent = '密码至少8位，需包含大小写字母、数字和特殊字符';
-          return;
-        }
-        result = await backendApi.register(email, username, password);
-      }
+      const result = this._authMode === 'login'
+        ? await backendApi.login(check.email, check.password)
+        : await backendApi.register(check.email, check.username, check.password);
 
       this.user = result.data.user;
       this.updateAuthUI(true);
       this.closeAuthModal();
       await this.loadQuota();
-      Utils.showToast(this._authMode === 'login' ? '登录成功' : '注册成功', 'success');
+      Utils.showToast(getAuthModalCopy(this._authMode).successToast, 'success');
     } catch (error) {
-      if (error.code === 'ACCOUNT_LOCKED') {
-        if (errorEl) errorEl.textContent = error.message;
-      } else {
-        if (errorEl) errorEl.textContent = error.message || '操作失败';
-      }
+      if (errorEl) errorEl.textContent = error.message || '操作失败';
     }
   }
 
@@ -381,7 +346,6 @@ class App {
 
   async loadQuota() {
     if (!this.user || this.directMode) return;
-
     try {
       const result = await backendApi.getQuota();
       this.quota = result.data;
@@ -402,10 +366,9 @@ class App {
       return;
     }
     if (this.directMode) {
-      try {
-        api.setApiKey('');
-      } catch {
-        Utils.showToast('当前浏览器无法清除 API Key', 'error');
+      const cleared = clearDirectApiKey(api);
+      if (!cleared.ok) {
+        Utils.showToast(cleared.error, 'error');
         return;
       }
       this.updateDirectKeyUI();
@@ -450,12 +413,7 @@ class App {
     }
     const type = this._worksType || '';
     const query = this._worksQuery || '';
-    const q = query.toLowerCase();
-    const filtered = (this._allWorks || []).filter(work =>
-      (!type || work.work_type === type) &&
-      (!q || [work.title, work.prompt].some(value =>
-        typeof value === 'string' && value.toLowerCase().includes(q)))
-    );
+    const filtered = filterWorksCollection(this._allWorks, { type, query });
     document.getElementById('works-type-filter').value = type;
     document.getElementById('works-search').value = query;
     document.getElementById('works-list').innerHTML = Templates.worksItems(filtered);
@@ -490,9 +448,7 @@ class App {
   async toggleFavorite(id, isFavorite) {
     try {
       await backendApi.updateWork(id, { is_favorite: isFavorite });
-      if (this._allWorks) {
-        const work = this._allWorks.find(w => String(w.id) === id);
-        if (work) work.is_favorite = isFavorite;
+      if (applyWorkFavorite(this._allWorks, id, isFavorite)) {
         this.renderWorksList();
       }
       Utils.showToast(isFavorite ? '已收藏' : '已取消收藏', 'success');
@@ -507,24 +463,15 @@ class App {
     this.resultContent.style.display = 'block';
 
     try {
-      if (work.work_type === 'image') {
-        const images = work.result_data ? JSON.parse(work.result_data) : [work.result_url];
-        this.renderImageResult({ images, metadata: work.metadata || {} }, work.params || {});
-      } else if (work.work_type === 'speech' || work.work_type === 'music') {
-        this.renderAudioResult({
-          audio: work.result_data,
-          audioUrl: work.result_url,
-          extraInfo: work.metadata || {}
-        }, work.params || {}, work.work_type);
-      } else if (work.work_type === 'lyrics') {
-        const meta = work.metadata || {};
-        this.renderLyricsResult({
-          title: meta.title || '',
-          styleTags: meta.styleTags || '',
-          lyrics: work.result_data || ''
-        });
+      const parsed = parseStoredWorkPayload(work);
+      if (parsed.kind === 'image') {
+        this.renderImageResult(parsed.result, parsed.params);
+      } else if (parsed.kind === 'audio') {
+        this.renderAudioResult(parsed.result, parsed.params, parsed.modelType);
+      } else if (parsed.kind === 'lyrics') {
+        this.renderLyricsResult(parsed.result);
       }
-    } catch (error) {
+    } catch {
       this.renderError('加载作品数据失败');
     }
   }
@@ -535,7 +482,7 @@ class App {
     try {
       await backendApi.deleteWork(id);
       Utils.showToast('作品已删除', 'success');
-      this._allWorks = this._allWorks.filter(w => String(w.id) !== id);
+      this._allWorks = removeWorkById(this._allWorks, id);
       this.renderWorksList();
     } catch (error) {
       Utils.showToast(error.message, 'error');
@@ -549,17 +496,14 @@ class App {
   updateApiStatus() {
     const dot = this.apiStatus?.querySelector('.status-dot');
     const text = this.apiStatus?.querySelector('span:last-child');
-    if (this.directMode) {
-      dot.className = 'status-dot';
-      text.textContent = this.user ? '直连 · 本页已配置密钥' : '直连 · 未配置密钥';
-    } else {
-      dot.className = this.user ? 'status-dot connected' : 'status-dot disconnected';
-      text.textContent = this.user ? '后台模式 · 已登录' : '后台模式 · 未登录';
-    }
+    if (!dot || !text) return;
+    const status = getWorkbenchConnectionStatus({ directMode: this.directMode, user: this.user });
+    dot.className = status.dotClass;
+    text.textContent = status.text;
   }
 
   switchModel(modelId) {
-    if (this.isGenerating || !(this.localStudio ? LOCAL_WORKBENCH_MODELS : AVAILABLE_MODELS).has(modelId)) return false;
+    if (this.isGenerating || !isModelSupported(modelId, Boolean(this.localStudio))) return false;
     this.currentModel = modelId;
     this.uploadedImageData = null;
     this.revokeBlobUrls();
@@ -575,8 +519,7 @@ class App {
 
   renderConfigPanel() {
     const config = MODEL_CONFIGS[this.currentModel];
-    const advancedKeys = ['seed', 'prompt_optimizer', 'aigc_watermark', 'style_type', 'style_weight', 'language_boost', 'output_format', 'subtitle_enable', 'lyrics_optimizer', 'is_instrumental', 'bitrate', 'sample_rate', 'audio_format', 'response_format', 'subject_reference_image'];
-    this.configPanel.innerHTML = Templates.configPanel(config.params, advancedKeys);
+    this.configPanel.innerHTML = Templates.configPanel(config.params, ADVANCED_PARAM_KEYS);
     this.bindConfigEvents();
   }
 
@@ -634,8 +577,7 @@ class App {
     const file = input.files[0];
     if (!file) return;
 
-    const config = MODEL_CONFIGS[this.currentModel];
-    const paramConfig = config.params[key];
+    const paramConfig = MODEL_CONFIGS[this.currentModel].params[key];
     if (paramConfig.maxSize && file.size > paramConfig.maxSize) {
       Utils.showToast('文件大小超过限制', 'error');
       return;
@@ -660,42 +602,21 @@ class App {
   }
 
   updateConditionalFields() {
+    const values = this.getParams();
     this.configPanel.querySelectorAll('.param-group[data-condition-field]').forEach(group => {
-      const condField = group.dataset.conditionField;
-      const condValue = group.dataset.conditionValue;
-      const currentEl = this.configPanel.querySelector(`[data-key="${condField}"]`);
-      if (!currentEl) return;
-
-      let currentVal;
-      if (currentEl.type === 'checkbox') {
-        currentVal = currentEl.checked ? 'true' : 'false';
-      } else {
-        currentVal = currentEl.value;
-      }
-
-      if (currentVal === condValue) {
-        group.classList.remove('hidden');
-      } else {
-        group.classList.add('hidden');
-      }
+      const condition = {
+        field: group.dataset.conditionField,
+        value: group.dataset.conditionValue
+      };
+      group.classList.toggle('hidden', !isParamConditionMet(condition, values));
     });
   }
 
   getParams() {
     const params = {};
     this.configPanel.querySelectorAll('[data-key]').forEach(el => {
-      const key = el.dataset.key;
-      if (el.type === 'checkbox') {
-        params[key] = el.checked;
-      } else if (el.type === 'file') {
-        // handled separately
-      } else if (el.type === 'range') {
-        params[key] = parseFloat(el.value);
-      } else if (el.type === 'number') {
-        params[key] = Number(el.value);
-      } else {
-        params[key] = el.value;
-      }
+      if (el.type === 'file') return;
+      params[el.dataset.key] = coerceParamInputValue(el.type, el.value, el.checked);
     });
     if (this.uploadedImageData) {
       params.subject_reference_image = this.uploadedImageData;
@@ -708,11 +629,11 @@ class App {
     this.uploadedImageData = null;
     this.configPanel.querySelectorAll('[data-key]').forEach(el => {
       const key = el.dataset.key;
-      const paramConfig = config.params[key];
+      const resetVal = getResetParamValue(el.type, config.params[key]);
       if (el.type === 'checkbox') {
-        el.checked = paramConfig.default || false;
+        el.checked = resetVal;
       } else if (el.type === 'range') {
-        el.value = paramConfig.default || 0;
+        el.value = resetVal;
         const display = this.configPanel.querySelector(`[data-range-display="${key}"]`);
         if (display) display.textContent = el.value;
       } else if (el.type === 'file') {
@@ -721,7 +642,7 @@ class App {
         area.classList.remove('has-file');
         area.innerHTML = `<span class="file-upload-icon">📁</span><span class="file-upload-text">点击或拖拽上传图片</span>`;
       } else {
-        el.value = paramConfig.default || '';
+        el.value = resetVal;
       }
     });
     this.configPanel.querySelectorAll('.char-count').forEach(c => {
@@ -750,34 +671,19 @@ class App {
   }
 
   async handleGenerate() {
-    if (!this.modeReady || (!this.backendReady && !this.directMode) || this._cancellingStudio || this.isGenerating || !(this.localStudio ? LOCAL_WORKBENCH_MODELS : AVAILABLE_MODELS).has(this.currentModel)) return;
+    if (!this.modeReady || (!this.backendReady && !this.directMode) || this._cancellingStudio || this.isGenerating || !isModelSupported(this.currentModel, Boolean(this.localStudio))) return;
     if (!this.user && !this.localStudio) {
-      if (this.directMode) {
-        this.showApiKeyModal();
-      } else {
-        this.showAuthModal();
-      }
+      if (this.directMode) this.showApiKeyModal();
+      else this.showAuthModal();
       return;
     }
 
     const params = this.getParams();
-    const config = MODEL_CONFIGS[this.currentModel];
-
-    const requiredParams = Object.entries(config.params).filter(([k, v]) => v.required);
-    for (const [key, param] of requiredParams) {
-      const val = params[key];
-      if (!val || (typeof val === 'string' && !val.trim())) {
-        if (param.condition) {
-          const condEl = this.configPanel.querySelector(`[data-key="${param.condition.field}"]`);
-          if (condEl && condEl.value !== param.condition.value) continue;
-        }
-        Utils.showToast(`请填写必填参数：${param.label}`, 'warning');
-        return;
-      }
-    }
-
-    if (params.mode === 'i2i' && !this.uploadedImageData) {
-      Utils.showToast('图生图模式需要上传参考图片', 'warning');
+    const validation = validateGenerationParams(this.currentModel, params, {
+      uploadedImageData: this.uploadedImageData
+    });
+    if (!validation.valid) {
+      Utils.showToast(validation.message, 'warning');
       return;
     }
 
@@ -786,7 +692,7 @@ class App {
         Utils.showToast('请先恢复或取消上一个后台任务', 'warning');
         return;
       }
-      await this.runStudioOperation(signal => this.localStudio.start(this.currentModel,params,signal));
+      await this.runStudioOperation(signal => this.localStudio.start(this.currentModel, params, signal));
       return;
     }
 
@@ -799,49 +705,29 @@ class App {
     document.querySelector('.workspace').appendChild(loadingOverlay);
 
     try {
-      let result;
+      const outcome = await dispatchModelGeneration({
+        directMode: this.directMode,
+        modelId: this.currentModel,
+        params,
+        directApi: api,
+        legacyBackendApi: backendApi
+      });
+      if (!this.directMode) await this.loadQuota();
 
-      if (this.directMode) {
-        result = await this.handleDirectGenerate(params);
-      } else {
-        switch (this.currentModel) {
-          case 'image':
-            result = await backendApi.generateImage(params);
-            break;
-          case 'speech':
-            result = await backendApi.generateSpeech(params);
-            break;
-          case 'music':
-            result = await backendApi.generateMusic(params);
-            break;
-          case 'lyrics':
-            result = await backendApi.generateLyrics(params);
-            break;
-        }
-        await this.loadQuota();
-      }
-
-      const succeeded = this.directMode ? result.success !== false : result.success;
-      if (succeeded) {
-        const resultData = this.directMode ? result : result.data;
-        this.renderResult(resultData, params);
+      if (outcome.succeeded) {
+        this.renderResult(outcome.resultData, params);
         if (!this.directMode && this.user) {
-          await this.saveWorkToBackend(params, resultData);
+          await this.saveWorkToBackend(params, outcome.resultData);
         }
         Utils.showToast('生成成功！', 'success');
       } else {
-        this.renderError(result.error);
-        Utils.showToast(result.error || '生成失败', 'error');
+        this.renderError(outcome.errorMessage);
+        Utils.showToast(outcome.errorMessage, 'error');
       }
     } catch (error) {
       const msg = error.message || '生成失败';
-
-      if (!this.directMode && error.quota) {
-        this.renderQuotaError(error);
-      } else {
-        this.renderError(msg);
-      }
-
+      if (!this.directMode && error.quota) this.renderQuotaError(error);
+      else this.renderError(msg);
       Utils.showToast(msg, 'error');
     } finally {
       this.isGenerating = false;
@@ -854,10 +740,10 @@ class App {
 
   updateStudioActions() {
     if (!this.localStudio) return;
-    const recoverable = Boolean(this.localStudio.remembered());
-    this.studioCancel.hidden = !recoverable;
-    this.studioResume.hidden = !(recoverable || this.localStudio.last) || this.isGenerating;
-    this.generateBtn.disabled = this.isGenerating || recoverable;
+    const visibility = computeStudioActionVisibility(this.localStudio, this.isGenerating);
+    this.studioCancel.hidden = visibility.cancelHidden;
+    this.studioResume.hidden = visibility.resumeHidden;
+    this.generateBtn.disabled = visibility.generateDisabled;
   }
 
   async runStudioOperation(action) {
@@ -873,19 +759,16 @@ class App {
         audio = await this.localStudio.downloadAudio(state.id, state.result?.audioUrl, controller.signal);
       }
       controller.signal.throwIfAborted();
-    } catch(error) {
+    } catch (error) {
       state = null; // Do not expose a playable/downloadable partial WAV.
-      if (error.status === 404) {
-        if (this.localStudio.remembered()) this.localStudio.remember(null);
-        else this.localStudio.rememberResult(null);
-      }
+      clearExpiredStudioHandle(this.localStudio, error);
       if (!controller.signal.aborted) this.renderError(error.message || '本地任务未完成');
     } finally {
       this.isGenerating = false;
       this.studioController = null;
     }
     try { if (state) this.showStudioState(state, audio); }
-    catch(error) { this.renderError(error.message || '本地结果无效'); }
+    catch (error) { this.renderError(error.message || '本地结果无效'); }
     this.updateStudioActions();
   }
 
@@ -893,20 +776,20 @@ class App {
     if (state.status === 'cancelled') {
       this.localStudio.remember(null);
       this.showEmpty();
-      Utils.showToast('本地任务已取消','info');
+      Utils.showToast('本地任务已取消', 'info');
       return;
     }
-    if (state.status !== 'completed' || !LOCAL_WORKBENCH_MODELS.has(state.modality)) return;
+    if (state.status !== 'completed' || !isModelSupported(state.modality, true)) return;
     if (state.modality !== this.currentModel) this.switchModel(state.modality);
-    this.renderResult(state.result,{},audio);
+    this.renderResult(state.result, {}, audio);
     this.localStudio.rememberResult(state.id);
     this.localStudio.remember(null);
-    Utils.showToast('已取得本地演示结果','success');
+    Utils.showToast('已取得本地演示结果', 'success');
   }
 
   async resumeStudioOperation() {
     const id = this.localStudio?.remembered() || this.localStudio?.last;
-    if (id && !this.isGenerating && !this._cancellingStudio) await this.runStudioOperation(signal => this.localStudio.poll(id,signal));
+    if (id && !this.isGenerating && !this._cancellingStudio) await this.runStudioOperation(signal => this.localStudio.poll(id, signal));
   }
 
   async cancelStudioOperation() {
@@ -914,14 +797,11 @@ class App {
     if (!id || this._cancellingStudio) return;
     this._cancellingStudio = true;
     try {
-      // The server result decides whether cancellation or completion won.
       const state = await this.localStudio.cancel(id);
       if (state.status === 'cancelled') this.studioController?.abort();
-      // During a poll, if completion won, let the existing operation render once.
       if (state.status === 'cancelled') this.showStudioState(state);
       else if (!this.isGenerating) await this.runStudioOperation(() => Promise.resolve(state));
-    } catch(error) {
-      // A cancel can race the original upload. Retain the ID on ambiguous errors.
+    } catch (error) {
       if (error.status === 404 && !this.isGenerating) this.localStudio.remember(null);
       this.renderError(error.message || '取消结果未知');
     } finally {
@@ -931,40 +811,19 @@ class App {
   }
 
   async handleDirectGenerate(params) {
-    switch (this.currentModel) {
-      case 'image':
-        return await api.generateImage(params);
-      case 'speech':
-        return await api.synthesizeSpeech(params);
-      case 'music':
-        return await api.generateMusic(params);
-      case 'lyrics':
-        return await api.generateLyrics(params);
-    }
+    const outcome = await dispatchModelGeneration({
+      directMode: true,
+      modelId: this.currentModel,
+      params,
+      directApi: api
+    });
+    return outcome.resultData;
   }
 
   async saveWorkToBackend(params, result) {
     if (this.directMode) return;
     try {
-      const workData = {
-        work_type: this.currentModel,
-        prompt: params.prompt || params.text || '',
-        params: params,
-        metadata: result.extraInfo || result.metadata || {}
-      };
-
-      if (this.currentModel === 'image') {
-        workData.result_data = JSON.stringify(result.images);
-      } else if (this.currentModel === 'lyrics') {
-        workData.result_data = result.lyrics;
-        workData.metadata = { title: result.title, styleTags: result.styleTags };
-      } else {
-        const audio = result.audio || result.audioHex;
-        const url = api.getMediaUrl(audio) || api.getMediaUrl(result.audioUrl) || api.getMediaUrl(result.extraInfo?.audio_url);
-        if (url) workData.result_url = url;
-        else workData.result_data = audio;
-      }
-
+      const workData = buildSavedWorkPayload(this.currentModel, params, result, value => api.getMediaUrl(value));
       await backendApi.saveWork(workData);
     } catch (error) {
       console.error('Failed to save work:', error.message);
@@ -1004,27 +863,14 @@ class App {
         link.href = url;
         link.download = 'minimax-studio-preview.mp4';
         link.textContent = '下载视频';
-        this.resultContent.replaceChildren(video,link);
+        this.resultContent.replaceChildren(video, link);
         break;
       }
     }
   }
 
   renderImageResult(result, params) {
-    const images = [];
-    for (const value of Array.isArray(result.images) ? result.images : []) {
-      if (typeof value === 'string' && params.response_format === 'base64') {
-        const mimeType = value.startsWith('iVBORw0KGgo') ? 'image/png'
-          : value.startsWith('/9j/') ? 'image/jpeg' : '';
-        if (mimeType && !/[^a-zA-Z0-9+/=]/.test(value)) {
-          images.push(`data:${mimeType};base64,${value}`);
-          continue;
-        }
-      }
-      const url = api.getMediaUrl(value);
-      if (url) images.push(url);
-    }
-    if (!images.length) throw new Error('响应中缺少有效图片数据');
+    const images = normalizeImageSources(result, params, value => api.getMediaUrl(value));
     this.resultContent.innerHTML = Templates.imageResult(images, result.metadata);
 
     this.resultContent.querySelectorAll('[data-lightbox-index]').forEach(btn => {
@@ -1036,14 +882,20 @@ class App {
   }
 
   renderAudioResult(result, params, modelType = this.currentModel, verifiedAudio) {
-    const info = result.extraInfo || {};
-    const rawAudio = result.audio || result.audioHex;
-    const mimeType = verifiedAudio ? 'audio/wav' : api.getMimeType(info.audio_format || params.audio_format || params.format);
-    const audioFormat = mimeType === 'audio/mpeg' ? 'mp3' : mimeType.slice('audio/'.length);
-    if (this.localStudio && !verifiedAudio) throw new Error('本地音频未通过校验');
-    const remoteUrl = !verifiedAudio && (api.getMediaUrl(rawAudio) || api.getMediaUrl(result.audioUrl) || api.getMediaUrl(info.audio_url));
-    const audioSrc = remoteUrl || this.createBlobUrl(verifiedAudio || api.hexToBlob(rawAudio, mimeType));
-    this.resultContent.innerHTML = Templates.audioResult(audioFormat, modelType, info, Boolean(remoteUrl && !this.localStudio));
+    const resolved = resolveAudioPlayback(result, params, {
+      localStudio: Boolean(this.localStudio),
+      verifiedAudio,
+      getMimeType: format => api.getMimeType(format),
+      getMediaUrl: value => api.getMediaUrl(value),
+      hexToBlob: (hex, mime) => api.hexToBlob(hex, mime)
+    });
+    const audioSrc = resolved.remoteUrl || this.createBlobUrl(resolved.blob);
+    this.resultContent.innerHTML = Templates.audioResult(
+      resolved.audioFormat,
+      modelType,
+      resolved.info,
+      resolved.openAsRemoteLink
+    );
     this.resultContent.querySelector('.audio-download').href = audioSrc;
     const player = this.resultContent.querySelector('.audio-player');
     const playbackStatus = this.resultContent.querySelector('.audio-playback-status');
@@ -1054,9 +906,7 @@ class App {
   }
 
   renderLyricsResult(result) {
-    if (typeof result.lyrics !== 'string' || !result.lyrics.trim()) {
-      throw new Error('响应中缺少有效歌词数据');
-    }
+    validateLyricsPayload(result);
     this.resultContent.innerHTML = Templates.lyricsResult(result);
     this._lastLyricsResult = result;
 

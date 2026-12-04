@@ -44,3 +44,12 @@ async function resolveWorkbenchMode(page, fetchHealth = fetch) {
   }
   return WORKBENCH_MODE.UNAVAILABLE;
 }
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {
+    WORKBENCH_MODE,
+    isExplicitLoopbackExperiment,
+    workbenchModeForHealth,
+    resolveWorkbenchMode,
+  };
+}

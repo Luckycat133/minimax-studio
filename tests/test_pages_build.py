@@ -127,8 +127,14 @@ class PagesBuildTests(unittest.TestCase):
         parser = AssetReferences()
         for page in ("index.html", "dialogue.html"):
             parser.feed((ROOT / page).read_text())
-        self.assertEqual(parser.paths, set(PUBLIC_FILES) - {"index.html", "dialogue.html", "llms.txt", "llms-full.txt", "js/dialogue-core.mjs", "js/production-core.mjs", "js/production-storage.mjs", "js/production-queue.mjs"})
-        self.assertIn("./dialogue-core.mjs", (ROOT / "js/dialogue.mjs").read_text())
+        self.assertEqual(parser.paths, set(PUBLIC_FILES) - {
+            "index.html", "dialogue.html", "llms.txt", "llms-full.txt",
+            "js/dialogue-core.mjs", "js/dialogue-state.mjs",
+            "js/production-core.mjs", "js/production-storage.mjs", "js/production-queue.mjs"
+        })
+        dialogue_entry = (ROOT / "js/dialogue.mjs").read_text()
+        self.assertIn("./dialogue-core.mjs", dialogue_entry)
+        self.assertIn("./dialogue-state.mjs", dialogue_entry)
 
     def test_runtime_databases_are_not_tracked(self):
         # Inspect names only. Never open existing runtime data.

@@ -1,12 +1,108 @@
-const audioOutputFormatField = () => ({
+const LOCAL_WORKBENCH_MODELS = new Set(['image', 'speech', 'music', 'lyrics', 'chat', 'video']);
+const AVAILABLE_MODELS = new Set(['image', 'speech', 'music', 'lyrics']);
+
+const ADVANCED_PARAM_KEYS = Object.freeze([
+  'seed',
+  'prompt_optimizer',
+  'aigc_watermark',
+  'style_type',
+  'style_weight',
+  'language_boost',
+  'output_format',
+  'subtitle_enable',
+  'lyrics_optimizer',
+  'is_instrumental',
+  'bitrate',
+  'sample_rate',
+  'audio_format',
+  'response_format',
+  'subject_reference_image'
+]);
+
+const selectField = (label, defaultValue, options, extra = {}) => ({
   type: 'select',
-  label: '输出格式',
-  default: 'url',
-  options: [
-    { value: 'url', label: 'URL' },
-    { value: 'hex', label: 'Hex' }
-  ]
+  label,
+  default: defaultValue,
+  options,
+  ...extra
 });
+
+const audioOutputFormatField = () => selectField('输出格式', 'url', [
+  { value: 'url', label: 'URL' },
+  { value: 'hex', label: 'Hex' }
+]);
+
+const audioFormatField = (formats) => selectField(
+  '音频格式',
+  'mp3',
+  formats.map(format => ({ value: format, label: format.toUpperCase() }))
+);
+
+const audioSampleRateField = (defaultRate, rates) => selectField(
+  '采样率',
+  String(defaultRate),
+  rates.map(rate => ({ value: String(rate), label: `${rate} Hz` }))
+);
+
+const audioBitrateField = (defaultBitrate) => selectField(
+  '比特率',
+  String(defaultBitrate),
+  [32000, 64000, 128000, 256000].map(bps => ({
+    value: String(bps),
+    label: `${bps / 1000} kbps`
+  }))
+);
+
+const parseBaseResponseError = (data) => {
+  if (data && data.base_resp && data.base_resp.status_code !== 0) {
+    return { success: false, error: data.base_resp.status_msg || '请求失败' };
+  }
+  return null;
+};
+
+const parseAudioGenerationResponse = (data, { includeSubtitle = false } = {}) => {
+  const baseError = parseBaseResponseError(data);
+  if (baseError) return baseError;
+  const result = {
+    success: true,
+    type: 'audio',
+    audioHex: data.data?.audio || null,
+    status: data.data?.status,
+    extraInfo: data.extra_info || {},
+    traceId: data.trace_id
+  };
+  if (includeSubtitle && data.data?.subtitle_file) {
+    result.subtitleUrl = data.data.subtitle_file;
+  }
+  return result;
+};
+
+const IMAGE_MODELS = [
+  { value: 'image-01', label: 'image-01（标准）' },
+  { value: 'image-01-live', label: 'image-01-live（画风）' }
+];
+
+const IMAGE_MODES = [
+  { value: 't2i', label: '文生图' },
+  { value: 'i2i', label: '图生图' }
+];
+
+const SPEECH_MODELS = [
+  { value: 'speech-2.8-hd', label: 'speech-2.8-hd（高清）' },
+  { value: 'speech-2.8-turbo', label: 'speech-2.8-turbo（快速）' },
+  { value: 'speech-2.6-hd', label: 'speech-2.6-hd' },
+  { value: 'speech-2.6-turbo', label: 'speech-2.6-turbo' }
+];
+
+const MUSIC_MODELS = [
+  { value: 'music-2.6', label: '🎵 music-2.6（推荐）' }
+];
+
+const CHAT_MODELS = [
+  { value: 'MiniMax-M2.7', label: 'MiniMax-M2.7（推荐）' },
+  { value: 'MiniMax-Text-01', label: 'MiniMax-Text-01' },
+  { value: 'abab6.5s-chat', label: 'abab6.5s-chat' }
+];
 
 const MODEL_CONFIGS = {
   image: {
@@ -17,14 +113,8 @@ const MODEL_CONFIGS = {
     quota: '50 张/日',
     apiPath: '/v1/image_generation',
     method: 'POST',
-    models: [
-      { value: 'image-01', label: 'image-01（标准）' },
-      { value: 'image-01-live', label: 'image-01-live（画风）' }
-    ],
-    modes: [
-      { value: 't2i', label: '文生图' },
-      { value: 'i2i', label: '图生图' }
-    ],
+    models: IMAGE_MODELS,
+    modes: IMAGE_MODES,
     params: {
       prompt: {
         type: 'textarea',
@@ -33,25 +123,8 @@ const MODEL_CONFIGS = {
         required: true,
         maxLength: 1500
       },
-      model: {
-        type: 'select',
-        label: '模型',
-        required: true,
-        default: 'image-01',
-        options: [
-          { value: 'image-01', label: 'image-01（标准）' },
-          { value: 'image-01-live', label: 'image-01-live（画风）' }
-        ]
-      },
-      mode: {
-        type: 'select',
-        label: '生成模式',
-        default: 't2i',
-        options: [
-          { value: 't2i', label: '文生图' },
-          { value: 'i2i', label: '图生图' }
-        ]
-      },
+      model: selectField('模型', 'image-01', IMAGE_MODELS, { required: true }),
+      mode: selectField('生成模式', 't2i', IMAGE_MODES),
       subject_reference_image: {
         type: 'file',
         label: '参考图片（图生图）',
@@ -59,21 +132,16 @@ const MODEL_CONFIGS = {
         condition: { field: 'mode', value: 'i2i' },
         maxSize: 10 * 1024 * 1024
       },
-      aspect_ratio: {
-        type: 'select',
-        label: '宽高比',
-        default: '1:1',
-        options: [
-          { value: '1:1', label: '1:1 (1024×1024)' },
-          { value: '16:9', label: '16:9 (1280×720)' },
-          { value: '4:3', label: '4:3 (1152×864)' },
-          { value: '3:2', label: '3:2 (1248×832)' },
-          { value: '2:3', label: '2:3 (832×1248)' },
-          { value: '3:4', label: '3:4 (864×1152)' },
-          { value: '9:16', label: '9:16 (720×1280)' },
-          { value: '21:9', label: '21:9 (1344×576)' }
-        ]
-      },
+      aspect_ratio: selectField('宽高比', '1:1', [
+        { value: '1:1', label: '1:1 (1024×1024)' },
+        { value: '16:9', label: '16:9 (1280×720)' },
+        { value: '4:3', label: '4:3 (1152×864)' },
+        { value: '3:2', label: '3:2 (1248×832)' },
+        { value: '2:3', label: '2:3 (832×1248)' },
+        { value: '3:4', label: '3:4 (864×1152)' },
+        { value: '9:16', label: '9:16 (720×1280)' },
+        { value: '21:9', label: '21:9 (1344×576)' }
+      ]),
       n: {
         type: 'number',
         label: '生成数量',
@@ -81,34 +149,28 @@ const MODEL_CONFIGS = {
         min: 1,
         max: 9
       },
-      response_format: {
-        type: 'select',
-        label: '返回格式',
-        default: 'url',
-        options: [
-          { value: 'url', label: 'URL' },
-          { value: 'base64', label: 'Base64' }
-        ]
-      },
+      response_format: selectField('返回格式', 'url', [
+        { value: 'url', label: 'URL' },
+        { value: 'base64', label: 'Base64' }
+      ]),
       prompt_optimizer: {
         type: 'checkbox',
         label: '开启 Prompt 自动优化',
         default: false
       },
-      style_type: {
-        type: 'select',
-        label: '画风风格（仅 image-01-live）',
-        default: '',
-        condition: { field: 'model', value: 'image-01-live' },
-        options: [
+      style_type: selectField(
+        '画风风格（仅 image-01-live）',
+        '',
+        [
           { value: '', label: '不设置' },
           { value: 'anime', label: '动漫 anime' },
           { value: 'photorealistic', label: '写实 photorealistic' },
           { value: '3d', label: '3D 3d' },
           { value: 'illustration', label: '插画 illustration' },
           { value: 'watercolor', label: '水彩 watercolor' }
-        ]
-      },
+        ],
+        { condition: { field: 'model', value: 'image-01-live' } }
+      ),
       style_weight: {
         type: 'range',
         label: '画风权重（仅 image-01-live）',
@@ -125,7 +187,7 @@ const MODEL_CONFIGS = {
         optional: true
       }
     },
-    buildRequest: function (params) {
+    buildRequest(params) {
       const body = {
         model: params.model || 'image-01',
         prompt: params.prompt,
@@ -151,15 +213,13 @@ const MODEL_CONFIGS = {
       }
       return body;
     },
-    parseResponse: function (data) {
-      if (data.base_resp && data.base_resp.status_code !== 0) {
-        return { success: false, error: data.base_resp.status_msg || '请求失败' };
-      }
-      const images = data.data?.image_urls || data.data?.image_base64 || [];
+    parseResponse(data) {
+      const baseError = parseBaseResponseError(data);
+      if (baseError) return baseError;
       return {
         success: true,
         type: 'image',
-        images: images,
+        images: data.data?.image_urls || data.data?.image_base64 || [],
         metadata: data.metadata || {},
         taskId: data.id
       };
@@ -174,12 +234,7 @@ const MODEL_CONFIGS = {
     quota: '4,000 字符/日',
     apiPath: '/v1/t2a_v2',
     method: 'POST',
-    models: [
-      { value: 'speech-2.8-hd', label: 'speech-2.8-hd（高清）' },
-      { value: 'speech-2.8-turbo', label: 'speech-2.8-turbo（快速）' },
-      { value: 'speech-2.6-hd', label: 'speech-2.6-hd' },
-      { value: 'speech-2.6-turbo', label: 'speech-2.6-turbo' }
-    ],
+    models: SPEECH_MODELS,
     params: {
       text: {
         type: 'textarea',
@@ -188,46 +243,29 @@ const MODEL_CONFIGS = {
         required: true,
         maxLength: 10000
       },
-      model: {
-        type: 'select',
-        label: '模型',
-        required: true,
-        default: 'speech-2.8-hd',
-        options: [
-          { value: 'speech-2.8-hd', label: 'speech-2.8-hd（高清）' },
-          { value: 'speech-2.8-turbo', label: 'speech-2.8-turbo（快速）' },
-          { value: 'speech-2.6-hd', label: 'speech-2.6-hd' },
-          { value: 'speech-2.6-turbo', label: 'speech-2.6-turbo' }
-        ]
-      },
-      voice_id: {
-        type: 'select',
-        label: '音色',
-        required: true,
-        default: 'female-shaonv',
-        options: [
-          { value: 'male-qn-qingse', label: '青涩青年' },
-          { value: 'male-qn-jingying', label: '精英青年' },
-          { value: 'male-qn-badao', label: '霸道青年' },
-          { value: 'male-qn-daxuesheng', label: '青年大学生' },
-          { value: 'female-shaonv', label: '少女' },
-          { value: 'female-yujie', label: '御姐' },
-          { value: 'female-chengshu', label: '成熟女性' },
-          { value: 'female-tianmei', label: '甜美女性' },
-          { value: 'clever_boy', label: '聪明男童' },
-          { value: 'cute_boy', label: '可爱男童' },
-          { value: 'lovely_girl', label: '萌萌女童' },
-          { value: 'Chinese (Mandarin)_News_Anchor', label: '新闻女声' },
-          { value: 'Chinese (Mandarin)_Gentleman', label: '温润男声' },
-          { value: 'Chinese (Mandarin)_Warm_Bestie', label: '温暖闺蜜' },
-          { value: 'Chinese (Mandarin)_Sweet_Lady', label: '甜美女声' },
-          { value: 'Chinese (Mandarin)_Lyrical_Voice', label: '抒情男声' },
-          { value: 'English_Graceful_Lady', label: 'Graceful Lady (英文)' },
-          { value: 'English_Persuasive_Man', label: 'Persuasive Man (英文)' },
-          { value: 'English_Lucky_Robot', label: 'Lucky Robot (英文)' },
-          { value: 'Japanese_Whisper_Belle', label: 'Whisper Belle (日文)' }
-        ]
-      },
+      model: selectField('模型', 'speech-2.8-hd', SPEECH_MODELS, { required: true }),
+      voice_id: selectField('音色', 'female-shaonv', [
+        { value: 'male-qn-qingse', label: '青涩青年' },
+        { value: 'male-qn-jingying', label: '精英青年' },
+        { value: 'male-qn-badao', label: '霸道青年' },
+        { value: 'male-qn-daxuesheng', label: '青年大学生' },
+        { value: 'female-shaonv', label: '少女' },
+        { value: 'female-yujie', label: '御姐' },
+        { value: 'female-chengshu', label: '成熟女性' },
+        { value: 'female-tianmei', label: '甜美女性' },
+        { value: 'clever_boy', label: '聪明男童' },
+        { value: 'cute_boy', label: '可爱男童' },
+        { value: 'lovely_girl', label: '萌萌女童' },
+        { value: 'Chinese (Mandarin)_News_Anchor', label: '新闻女声' },
+        { value: 'Chinese (Mandarin)_Gentleman', label: '温润男声' },
+        { value: 'Chinese (Mandarin)_Warm_Bestie', label: '温暖闺蜜' },
+        { value: 'Chinese (Mandarin)_Sweet_Lady', label: '甜美女声' },
+        { value: 'Chinese (Mandarin)_Lyrical_Voice', label: '抒情男声' },
+        { value: 'English_Graceful_Lady', label: 'Graceful Lady (英文)' },
+        { value: 'English_Persuasive_Man', label: 'Persuasive Man (英文)' },
+        { value: 'English_Lucky_Robot', label: 'Lucky Robot (英文)' },
+        { value: 'Japanese_Whisper_Belle', label: 'Whisper Belle (日文)' }
+      ], { required: true }),
       speed: {
         type: 'range',
         label: '语速',
@@ -252,75 +290,33 @@ const MODEL_CONFIGS = {
         max: 12,
         step: 1
       },
-      emotion: {
-        type: 'select',
-        label: '情绪',
-        default: '',
-        options: [
-          { value: '', label: '自动' },
-          { value: 'happy', label: '高兴' },
-          { value: 'sad', label: '悲伤' },
-          { value: 'angry', label: '愤怒' },
-          { value: 'fearful', label: '害怕' },
-          { value: 'disgusted', label: '厌恶' },
-          { value: 'surprised', label: '惊讶' },
-          { value: 'calm', label: '中性' },
-          { value: 'fluent', label: '生动' },
-          { value: 'whisper', label: '低语' }
-        ]
-      },
-      audio_format: {
-        type: 'select',
-        label: '音频格式',
-        default: 'mp3',
-        options: [
-          { value: 'mp3', label: 'MP3' },
-          { value: 'wav', label: 'WAV' },
-          { value: 'flac', label: 'FLAC' },
-          { value: 'pcm', label: 'PCM' }
-        ]
-      },
-      sample_rate: {
-        type: 'select',
-        label: '采样率',
-        default: '32000',
-        options: [
-          { value: '8000', label: '8000 Hz' },
-          { value: '16000', label: '16000 Hz' },
-          { value: '22050', label: '22050 Hz' },
-          { value: '24000', label: '24000 Hz' },
-          { value: '32000', label: '32000 Hz' },
-          { value: '44100', label: '44100 Hz' }
-        ]
-      },
-      bitrate: {
-        type: 'select',
-        label: '比特率',
-        default: '128000',
-        options: [
-          { value: '32000', label: '32 kbps' },
-          { value: '64000', label: '64 kbps' },
-          { value: '128000', label: '128 kbps' },
-          { value: '256000', label: '256 kbps' }
-        ]
-      },
-      language_boost: {
-        type: 'select',
-        label: '语言增强',
-        default: '',
-        options: [
-          { value: '', label: '不设置' },
-          { value: 'anime', label: '动漫 anime' },
-          { value: 'auto', label: '自动' },
-          { value: 'Chinese', label: '中文' },
-          { value: 'English', label: '英文' },
-          { value: 'Japanese', label: '日文' },
-          { value: 'Korean', label: '韩文' }
-        ]
-      },
+      emotion: selectField('情绪', '', [
+        { value: '', label: '自动' },
+        { value: 'happy', label: '高兴' },
+        { value: 'sad', label: '悲伤' },
+        { value: 'angry', label: '愤怒' },
+        { value: 'fearful', label: '害怕' },
+        { value: 'disgusted', label: '厌恶' },
+        { value: 'surprised', label: '惊讶' },
+        { value: 'calm', label: '中性' },
+        { value: 'fluent', label: '生动' },
+        { value: 'whisper', label: '低语' }
+      ]),
+      audio_format: audioFormatField(['mp3', 'wav', 'flac', 'pcm']),
+      sample_rate: audioSampleRateField(32000, [8000, 16000, 22050, 24000, 32000, 44100]),
+      bitrate: audioBitrateField(128000),
+      language_boost: selectField('语言增强', '', [
+        { value: '', label: '不设置' },
+        { value: 'anime', label: '动漫 anime' },
+        { value: 'auto', label: '自动' },
+        { value: 'Chinese', label: '中文' },
+        { value: 'English', label: '英文' },
+        { value: 'Japanese', label: '日文' },
+        { value: 'Korean', label: '韩文' }
+      ]),
       output_format: audioOutputFormatField()
     },
-    buildRequest: function (params) {
+    buildRequest(params) {
       const body = {
         model: params.model || 'speech-2.8-hd',
         text: params.text,
@@ -343,22 +339,8 @@ const MODEL_CONFIGS = {
       if (params.language_boost) body.language_boost = params.language_boost;
       return body;
     },
-    parseResponse: function (data) {
-      if (data.base_resp && data.base_resp.status_code !== 0) {
-        return { success: false, error: data.base_resp.status_msg || '请求失败' };
-      }
-      const result = {
-        success: true,
-        type: 'audio',
-        audioHex: data.data?.audio || null,
-        status: data.data?.status,
-        extraInfo: data.extra_info || {},
-        traceId: data.trace_id
-      };
-      if (data.data?.subtitle_file) {
-        result.subtitleUrl = data.data.subtitle_file;
-      }
-      return result;
+    parseResponse(data) {
+      return parseAudioGenerationResponse(data, { includeSubtitle: true });
     }
   },
 
@@ -370,9 +352,7 @@ const MODEL_CONFIGS = {
     quota: '100 首/天（限免）',
     apiPath: '/v1/music_generation',
     method: 'POST',
-    models: [
-      { value: 'music-2.6', label: '🎵 music-2.6（推荐）' }
-    ],
+    models: MUSIC_MODELS,
     params: {
       prompt: {
         type: 'textarea',
@@ -381,15 +361,7 @@ const MODEL_CONFIGS = {
         required: true,
         maxLength: 2000
       },
-      model: {
-        type: 'select',
-        label: '模型',
-        required: true,
-        default: 'music-2.6',
-        options: [
-          { value: 'music-2.6', label: '🎵 music-2.6（推荐）' }
-        ]
-      },
+      model: selectField('模型', 'music-2.6', MUSIC_MODELS, { required: true }),
       lyrics: {
         type: 'textarea',
         label: '歌词',
@@ -407,41 +379,12 @@ const MODEL_CONFIGS = {
         label: '自动生成歌词（歌词为空时根据描述自动生成）',
         default: false
       },
-      audio_format: {
-        type: 'select',
-        label: '音频格式',
-        default: 'mp3',
-        options: [
-          { value: 'mp3', label: 'MP3' },
-          { value: 'wav', label: 'WAV' },
-          { value: 'pcm', label: 'PCM' }
-        ]
-      },
-      sample_rate: {
-        type: 'select',
-        label: '采样率',
-        default: '44100',
-        options: [
-          { value: '16000', label: '16000 Hz' },
-          { value: '24000', label: '24000 Hz' },
-          { value: '32000', label: '32000 Hz' },
-          { value: '44100', label: '44100 Hz' }
-        ]
-      },
-      bitrate: {
-        type: 'select',
-        label: '比特率',
-        default: '256000',
-        options: [
-          { value: '32000', label: '32 kbps' },
-          { value: '64000', label: '64 kbps' },
-          { value: '128000', label: '128 kbps' },
-          { value: '256000', label: '256 kbps' }
-        ]
-      },
+      audio_format: audioFormatField(['mp3', 'wav', 'pcm']),
+      sample_rate: audioSampleRateField(44100, [16000, 24000, 32000, 44100]),
+      bitrate: audioBitrateField(256000),
       output_format: audioOutputFormatField()
     },
-    buildRequest: function (params) {
+    buildRequest(params) {
       const body = {
         model: params.model || 'music-2.6',
         prompt: params.prompt,
@@ -460,18 +403,8 @@ const MODEL_CONFIGS = {
       }
       return body;
     },
-    parseResponse: function (data) {
-      if (data.base_resp && data.base_resp.status_code !== 0) {
-        return { success: false, error: data.base_resp.status_msg || '请求失败' };
-      }
-      return {
-        success: true,
-        type: 'audio',
-        audioHex: data.data?.audio || null,
-        status: data.data?.status,
-        extraInfo: data.extra_info || {},
-        traceId: data.trace_id
-      };
+    parseResponse(data) {
+      return parseAudioGenerationResponse(data);
     }
   },
 
@@ -483,11 +416,7 @@ const MODEL_CONFIGS = {
     quota: '按量计费',
     apiPath: '/v1/text/chatcompletion_v2',
     method: 'POST',
-    models: [
-      { value: 'MiniMax-M2.7', label: 'MiniMax-M2.7（推荐）' },
-      { value: 'MiniMax-Text-01', label: 'MiniMax-Text-01' },
-      { value: 'abab6.5s-chat', label: 'abab6.5s-chat' }
-    ],
+    models: CHAT_MODELS,
     params: {
       messages: {
         type: 'textarea',
@@ -496,17 +425,7 @@ const MODEL_CONFIGS = {
         required: true,
         maxLength: 8000
       },
-      model: {
-        type: 'select',
-        label: '模型',
-        required: true,
-        default: 'MiniMax-M2.7',
-        options: [
-          { value: 'MiniMax-M2.7', label: 'MiniMax-M2.7（推荐）' },
-          { value: 'MiniMax-Text-01', label: 'MiniMax-Text-01' },
-          { value: 'abab6.5s-chat', label: 'abab6.5s-chat' }
-        ]
-      },
+      model: selectField('模型', 'MiniMax-M2.7', CHAT_MODELS, { required: true }),
       temperature: {
         type: 'range',
         label: '温度 (Temperature)',
@@ -531,34 +450,32 @@ const MODEL_CONFIGS = {
         max: 32768
       }
     },
-    buildRequest: function (params) {
+    buildRequest(params) {
       const messages = [];
       if (params._chatHistory && params._chatHistory.length > 0) {
         messages.push(...params._chatHistory);
       }
       messages.push({ role: 'user', content: params.messages });
-      const body = {
+      return {
         model: params.model || 'MiniMax-M2.7',
-        messages: messages,
+        messages,
         temperature: parseFloat(params.temperature) || 0.7,
         top_p: parseFloat(params.top_p) || 0.95,
         max_tokens: parseInt(params.max_tokens) || 4096
       };
-      return body;
     },
-    parseResponse: function (data) {
-      if (data.base_resp && data.base_resp.status_code !== 0) {
-        return { success: false, error: data.base_resp.status_msg || '请求失败' };
-      }
+    parseResponse(data) {
+      const baseError = parseBaseResponseError(data);
+      if (baseError) return baseError;
       const choices = data.choices || [];
       const content = choices.length > 0 && choices[0].message ? choices[0].message.content : '';
       return {
         success: true,
         type: 'chat',
-        content: content,
+        content,
         model: data.model || '',
         usage: data.usage || {},
-        choices: choices
+        choices
       };
     }
   },
@@ -582,16 +499,10 @@ const MODEL_CONFIGS = {
     apiPath: '/v1/lyrics_generation',
     method: 'POST',
     params: {
-      mode: {
-        type: 'select',
-        label: '生成模式',
-        required: true,
-        default: 'write_full_song',
-        options: [
-          { value: 'write_full_song', label: '写完整歌曲' },
-          { value: 'edit', label: '编辑/续写歌词' }
-        ]
-      },
+      mode: selectField('生成模式', 'write_full_song', [
+        { value: 'write_full_song', label: '写完整歌曲' },
+        { value: 'edit', label: '编辑/续写歌词' }
+      ], { required: true }),
       prompt: {
         type: 'textarea',
         label: '提示词',
@@ -612,7 +523,7 @@ const MODEL_CONFIGS = {
         optional: true
       }
     },
-    buildRequest: function (params) {
+    buildRequest(params) {
       const body = {
         mode: params.mode || 'write_full_song'
       };
@@ -621,10 +532,9 @@ const MODEL_CONFIGS = {
       if (params.title) body.title = params.title;
       return body;
     },
-    parseResponse: function (data) {
-      if (data.base_resp && data.base_resp.status_code !== 0) {
-        return { success: false, error: data.base_resp.status_msg || '请求失败' };
-      }
+    parseResponse(data) {
+      const baseError = parseBaseResponseError(data);
+      if (baseError) return baseError;
       return {
         success: true,
         type: 'lyrics',
@@ -635,6 +545,50 @@ const MODEL_CONFIGS = {
     }
   }
 };
+
+function isModelSupported(modelId, hasLocalStudio = false) {
+  return (hasLocalStudio ? LOCAL_WORKBENCH_MODELS : AVAILABLE_MODELS).has(modelId);
+}
+
+function isParamConditionMet(condition, values = {}) {
+  if (!condition) return true;
+  if (!values || !Object.hasOwn(values, condition.field)) return true;
+  return String(values[condition.field]) === String(condition.value);
+}
+
+function coerceParamInputValue(type, rawValue, checked = false) {
+  if (type === 'checkbox') return Boolean(checked);
+  if (type === 'range') return parseFloat(rawValue);
+  if (type === 'number') return Number(rawValue);
+  return rawValue;
+}
+
+function getResetParamValue(type, paramConfig = {}) {
+  if (type === 'checkbox') return Boolean(paramConfig.default);
+  if (type === 'range') return paramConfig.default || 0;
+  if (type === 'file') return '';
+  return paramConfig.default || '';
+}
+
+function validateGenerationParams(modelId, params = {}, { uploadedImageData = null, conditionValues = params } = {}) {
+  const config = MODEL_CONFIGS[modelId];
+  if (!config) return { valid: false, message: '不支持的模型类型' };
+
+  for (const [key, param] of Object.entries(config.params)) {
+    if (!param.required) continue;
+    const val = params[key];
+    if (!val || (typeof val === 'string' && !val.trim())) {
+      if (!isParamConditionMet(param.condition, conditionValues)) continue;
+      return { valid: false, message: `请填写必填参数：${param.label}` };
+    }
+  }
+
+  if (params.mode === 'i2i' && !uploadedImageData && !params.subject_reference_image) {
+    return { valid: false, message: '图生图模式需要上传参考图片' };
+  }
+
+  return { valid: true, message: '' };
+}
 
 const ERROR_CODES = {
   0: '请求成功',
@@ -649,3 +603,18 @@ const ERROR_CODES = {
   2013: '参数异常，请检查输入',
   2049: '无效的 API Key'
 };
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {
+    LOCAL_WORKBENCH_MODELS,
+    AVAILABLE_MODELS,
+    ADVANCED_PARAM_KEYS,
+    MODEL_CONFIGS,
+    ERROR_CODES,
+    isModelSupported,
+    isParamConditionMet,
+    coerceParamInputValue,
+    getResetParamValue,
+    validateGenerationParams
+  };
+}
