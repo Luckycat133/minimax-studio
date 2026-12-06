@@ -10,13 +10,16 @@ contains two strictly separated surfaces:
 
 1. **Voice-production workspace (active candidate)**: `dialogue.html`,
    `css/dialogue.css`, `js/dialogue.mjs`, `js/dialogue-core.mjs`,
-   `js/production-core.mjs`, `js/production-storage.mjs`,
+   `js/dialogue-state.mjs`, `js/production-core.mjs`, `js/production-storage.mjs`,
    `js/production-queue.mjs`, served locally by the loopback-only speech
-   service (`server/dialogue-server.mjs`, `server/dialogue-provider.mjs`).
+   service (`server/dialogue-server.mjs`, `server/dialogue-provider.mjs`,
+   `server/loopback-http.mjs`).
 2. **Legacy multimodal workbench (maintenance mode)**: `index.html`,
-   `css/styles.css`, `css/themes.css`, `js/app.js`, `js/api.js`,
-   `js/backend-api.js`, `js/models.js`, `js/templates.js`, `js/utils.js`,
-   `js/polyfills.js`. See [references/legacy-media.md](references/legacy-media.md)
+   `css/styles.css`, `css/themes.css`, `js/app.js`, `js/workbench-mode.js`,
+   `js/workbench-session.js`, `js/works-gallery.js`, `js/config-panel.js`,
+   `js/result-viewer.js`, `js/studio-runner.js`, `js/model-adapters.js`,
+   `js/api.js`, `js/backend-api.js`, `js/models.js`, `js/templates.js`,
+   `js/utils.js`, `js/polyfills.js`. See [references/legacy-media.md](references/legacy-media.md)
    when working on legacy Direct Mode, Backend Mode, or media retry/download flows.
 
 A skill or documentation update does not activate deployment or authorize paid
