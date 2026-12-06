@@ -2,18 +2,17 @@
 """Run the pinned MiniMax CLI with an explicitly selected Token Plan account."""
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 import getpass
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
-
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 PACKAGE = "mmx-cli@1.0.29"
 ENTRY_SHA256 = "f70cc9e43e141192fcdb69eb80577b15fcfac7a6c5a8341e90ca6d2ad1fc0522"
@@ -215,18 +214,20 @@ def run_mmx(node, entry, arguments, region, mode, key, folder, env):
         return print_schema(invocation, child_env)
     stdin = None if mode in {"request", "dry-run"} else subprocess.DEVNULL
     secret = key.encode("ascii") if key else None
-    with subprocess.Popen(invocation, env=child_env, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
-        with ThreadPoolExecutor(max_workers=2) as workers:
-            stdout = workers.submit(relay_output, child.stdout, sys.stdout.buffer, secret)
-            stderr = workers.submit(relay_output, child.stderr, sys.stderr.buffer, secret)
-            try:
-                status = child.wait()
-            except KeyboardInterrupt:
-                # Closing pipes alone can leave a generation alive in the background.
-                child.terminate()
-                raise
-            stdout.result()
-            stderr.result()
+    with (
+        subprocess.Popen(invocation, env=child_env, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child,
+        ThreadPoolExecutor(max_workers=2) as workers,
+    ):
+        stdout = workers.submit(relay_output, child.stdout, sys.stdout.buffer, secret)
+        stderr = workers.submit(relay_output, child.stderr, sys.stderr.buffer, secret)
+        try:
+            status = child.wait()
+        except KeyboardInterrupt:
+            # Closing pipes alone can leave a generation alive in the background.
+            child.terminate()
+            raise
+        stdout.result()
+        stderr.result()
     return status if status >= 0 else 128 - status
 
 

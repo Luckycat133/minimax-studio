@@ -1,10 +1,10 @@
 """Show which approved assets can be reused after changes to a creative project."""
 
 import argparse
-from graphlib import CycleError, TopologicalSorter
 import json
-from pathlib import Path
 import sys
+from graphlib import CycleError, TopologicalSorter
+from pathlib import Path
 
 
 def plan_revision(project, changed_ids):

@@ -2,17 +2,16 @@
 """Render an editable project's approved shots and audio as a local MP4 preview."""
 
 import argparse
-from dataclasses import dataclass
-from graphlib import CycleError, TopologicalSorter
 import json
 import math
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import tempfile
-
+from dataclasses import dataclass
+from graphlib import CycleError, TopologicalSorter
+from pathlib import Path
 
 FORMATS = {
     "video": {".mp4": "mov"},
@@ -50,7 +49,7 @@ def project_file(root, relative):
 def load_object(path):
     value = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(value, dict):
-        raise ValueError(f"{path.name} must contain a JSON object")
+        raise ValueError(f"{path.name} must contain a JSON object")  # noqa: TRY004
     return value
 
 
@@ -60,7 +59,7 @@ def load_items(root):
         raise ValueError("expected manifest version 1")
     items = {}
     if not isinstance(manifest.get("items"), list):
-        raise ValueError("manifest must contain an items array")
+        raise ValueError("manifest must contain an items array")  # noqa: TRY004
     for item in manifest["items"]:
         identifier = item.get("id") if isinstance(item, dict) else None
         if not isinstance(identifier, str) or not identifier or identifier in items:
@@ -109,7 +108,7 @@ def seconds(value, label):
 
 
 def run(command):
-    result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    result = subprocess.run(command, check=False, stdin=subprocess.DEVNULL, capture_output=True, text=True)
     if result.returncode:
         details = result.stderr.strip() or f"exit status {result.returncode}"
         raise ValueError(f"{Path(command[0]).name}: {details[-3000:]}")

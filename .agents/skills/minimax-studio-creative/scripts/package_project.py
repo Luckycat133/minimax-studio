@@ -2,21 +2,19 @@
 
 import argparse
 import csv
-from decimal import Decimal
-from graphlib import CycleError, TopologicalSorter
 import hashlib
 import io
 import json
 import os
-from pathlib import Path, PurePosixPath
 import re
 import stat
 import struct
-import sys
 import tempfile
 import unicodedata
+from decimal import Decimal
+from graphlib import CycleError, TopologicalSorter
+from pathlib import Path, PurePosixPath
 from zipfile import ZIP_DEFLATED, ZipFile
-
 
 EXTENSIONS = {
     "script": {".md", ".txt", ".json", ".csv"},
