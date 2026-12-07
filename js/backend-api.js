@@ -9,7 +9,6 @@ class BackendAPI {
     this.user = null;
     this._authSession = { version: 0, refresh: null };
     this._online = navigator.onLine;
-    this._pendingRequests = new Map();
     this._maxRetries = 3;
     this._retryDelay = 1000;
     this._requestTimeout = 120000;
@@ -17,7 +16,6 @@ class BackendAPI {
     window.addEventListener('online', () => {
       this._online = true;
       Utils.showToast('网络已恢复', 'success');
-      this._processPendingRequests();
     });
 
     window.addEventListener('offline', () => {
@@ -70,13 +68,6 @@ class BackendAPI {
       headers['X-CSRF-Session'] = this.csrfSession;
     }
     return headers;
-  }
-
-  _processPendingRequests() {
-    for (const [, { resolve, reject, fn }] of this._pendingRequests) {
-      fn().then(resolve).catch(reject);
-    }
-    this._pendingRequests.clear();
   }
 
   async _tryRefreshToken(session, version) {
