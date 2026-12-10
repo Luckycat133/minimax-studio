@@ -15,6 +15,7 @@ const sources = [
   'config-panel.js',
   'result-viewer.js',
   'studio-runner.js',
+  'workbench-generation.js',
   'app.js'
 ].map(file => readFileSync(new URL(`../js/${file}`, import.meta.url), 'utf8')).join('\n');
 
