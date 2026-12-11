@@ -107,8 +107,8 @@ def seconds(value, label):
     return value
 
 
-def run(command):
-    result = subprocess.run(command, check=False, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+def run(command, cwd=None):
+    result = subprocess.run(command, cwd=cwd, check=False, stdin=subprocess.DEVNULL, capture_output=True, text=True)
     if result.returncode:
         details = result.stderr.strip() or f"exit status {result.returncode}"
         raise ValueError(f"{Path(command[0]).name}: {details[-3000:]}")
@@ -171,6 +171,11 @@ def list_of_objects(edit, key, default=None):
 
 def build_command(root, edit, ffmpeg, ffprobe):
     items = load_items(root)
+    caption_mode = edit.get("caption_mode", "soft")
+    if caption_mode not in ("soft", "burn"):
+        raise ValueError("caption_mode must be soft or burn")
+    if caption_mode == "burn" and edit.get("captions") is None:
+        raise ValueError("burn captions require a captions item")
     width, height, fps = (edit.get(name) for name in ("width", "height", "fps"))
     if any(type(size) is not int or size < 2 or size % 2 for size in (width, height)):
         raise ValueError("preview width and height must be positive even integers")
@@ -245,6 +250,9 @@ def build_command(root, edit, ffmpeg, ffprobe):
 
     for line in narration_specs:
         media = approved_media(root, items, line.get("id"), "speech")
+        volume = seconds(line.get("volume", 1), "narration volume")
+        if volume > 4:
+            raise ValueError("narration volume must be between 0 and 4")
         delay_ms = round(seconds(line.get("start_seconds"), "narration start_seconds") * 1000)
         if delay_ms >= total_seconds * 1000:
             raise ValueError(f"{line['id']!r} starts outside the preview timeline")
@@ -253,13 +261,16 @@ def build_command(root, edit, ffmpeg, ffprobe):
             raise ValueError(f"{line['id']!r} extends beyond the preview timeline")
         index = add_input(media)
         filters.append(
-            f"[{index}:a:0]asetpts=PTS-STARTPTS,aformat=channel_layouts=stereo,adelay={delay_ms}:all=1[a{index}]"
+            f"[{index}:a:0]asetpts=PTS-STARTPTS,aformat=channel_layouts=stereo,volume={volume},adelay={delay_ms}:all=1[a{index}]"
         )
         audio_tracks.append(f"[a{index}]")
     if edit.get("music") is not None:
+        volume = seconds(edit.get("music_volume", 0.20), "music_volume")
+        if volume > 1:
+            raise ValueError("music_volume must be between 0 and 1")
         media = approved_media(root, items, edit["music"], "music")
         index = add_input(media, loop=True)
-        filters.append(f"[{index}:a:0]asetpts=PTS-STARTPTS,aformat=channel_layouts=stereo,volume=0.20[a{index}]")
+        filters.append(f"[{index}:a:0]asetpts=PTS-STARTPTS,aformat=channel_layouts=stereo,volume={volume}[a{index}]")
         audio_tracks.append(f"[a{index}]")
     if audio_tracks:
         filters.append(
@@ -271,18 +282,33 @@ def build_command(root, edit, ffmpeg, ffprobe):
     if edit.get("captions") is not None:
         media = approved_media(root, items, edit["captions"], "captions")
         validate_captions(media, total_seconds * 1000)
-        captions_index = add_input(media)
+        if caption_mode == "soft":
+            captions_index = add_input(media)
+        if caption_mode == "burn":
+            # render() stages the validated SRT under this fixed name. Never
+            # interpolate a user-controlled path into FFmpeg filter syntax.
+            filters.append(
+                "[video]subtitles=filename=captions.srt:"
+                f"force_style='PlayResX={width},PlayResY={height},"
+                f"FontSize={height / 36:.2f},Outline={max(1, height / 640):.2f},Shadow=0,"
+                f"MarginL={round(width * 0.08)},MarginR={round(width * 0.08)},"
+                f"MarginV={round(height * 0.12)}'[captioned]"
+            )
 
     identifiers = [shot["id"] for shot in shot_specs] + [line["id"] for line in narration_specs]
     identifiers.extend(edit[field] for field in ("music", "captions") if edit.get(field) is not None)
     validate_dependencies(root, items, identifiers)
 
     command += ["-filter_complex_threads", "1", "-filter_complex", ";".join(filters)]
-    command += ["-map", "[video]", "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-r", str(fps)]
+    video_label = "[captioned]" if caption_mode == "burn" else "[video]"
+    command += ["-map", video_label, "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-r", str(fps)]
     if audio_tracks:
         command += ["-map", "[audio]", "-c:a", "aac", "-ar", str(AUDIO_SAMPLE_RATE), "-ac", "2"]
     if captions_index is not None:
         command += ["-map", f"{captions_index}:s:0", "-c:s", "mov_text"]
+        language = items[edit["captions"]].get("language", "und")
+        language = {"zh-CN": "zho", "zh-TW": "zho", "zh": "zho", "en": "eng", "en-US": "eng", "en-GB": "eng"}.get(language, "und")
+        command += ["-metadata:s:s:0", f"language={language}", "-disposition:s:0", "default"]
     command += ["-map_metadata", "-1", "-map_chapters", "-1", "-movflags", "+faststart", "-t", f"{total_seconds:.9f}"]
     return command, total_frames, bool(audio_tracks), captions_index is not None
 
@@ -301,8 +327,12 @@ def render(root, edit_file, output):
     edit = load_object(project_file(root, edit_file))
     command, frame_count, has_audio, has_captions = build_command(root, edit, ffmpeg, ffprobe)
     with tempfile.TemporaryDirectory(prefix=".studio-preview-", dir=output.parent) as folder:
-        rendered = Path(folder) / "preview.mp4"
-        run([*command, str(rendered)])
+        folder = Path(folder).resolve()
+        rendered = folder / "preview.mp4"
+        if edit.get("caption_mode") == "burn":
+            captions = approved_media(root, load_items(root), edit["captions"], "captions")
+            shutil.copyfile(captions.path, folder / "captions.srt")
+        run([*command, str(rendered)], cwd=folder)
         media = Media(rendered, "mov")
         frames = probe(ffprobe, media, "V:0").get("nb_frames")
         if frames != str(frame_count):

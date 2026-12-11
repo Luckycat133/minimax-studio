@@ -71,6 +71,18 @@ class CreativeDeliverySelectionTest(unittest.TestCase):
         manifest = package_project(self.root, self.output, "sources/approved.json", item_ids=("en-edit",))
         self.assertEqual([item["id"] for item in manifest["items"]], ["script", "en-captions", "en-edit"])
 
+    def test_selected_delivery_preserves_declared_production_recipe(self):
+        recipe = {"voice_id": "approved-voice", "voice_settings": {"speed": 0.9},
+                  "dialogue": "Hello", "model": "selected-model", "reference_item_ids": ["product"]}
+        (self.root / "recipe.json").write_text(json.dumps(recipe), encoding="utf-8")
+        self.items.append({"id": "recipe", "kind": "script", "status": "approved", "path": "recipe.json"})
+        self.items[2]["depends_on"] = ["recipe"]
+        self.write_manifest()
+        result = self.run_helper("--items", "en-edit")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with ZipFile(self.output) as archive:
+            self.assertEqual(json.loads(archive.read("recipe.json")), recipe)
+
     def test_rejects_duplicate_and_missing_roots_or_ambiguous_manifest(self):
         self.assert_failed(self.run_helper("--items", "en-edit", "en-edit"), "duplicate selected item ID")
         self.assert_failed(self.run_helper("--items", "unknown"), "selected item ID not found")

@@ -50,6 +50,7 @@ class CreativeMediaIntegrityTest(unittest.TestCase):
         ], capture_output=True, text=True)
 
     def test_package_and_preview_accept_srt_whitespace_and_position(self):
+        self.items[1]["language"] = "zh-CN"
         self.write_manifest()
         captions = "1\n00:00:00,000  -->  00:00:00,900 X1:10 X2:20 Y1:30 Y2:40\n第一句\n"
         self.write_captions(captions)
@@ -69,6 +70,11 @@ class CreativeMediaIntegrityTest(unittest.TestCase):
             FFMPEG, "-v", "error", "-i", self.root / "preview.mp4", "-map", "0:s:0", "-f", "srt", "-",
         ], check=True, capture_output=True, text=True)
         self.assertIn("00:00:00,000 --> 00:00:00,900\n第一句", extracted.stdout)
+        subtitle = json.loads(subprocess.run([
+            FFPROBE, "-v", "error", "-select_streams", "s:0", "-show_streams",
+            "-of", "json", self.root / "preview.mp4",
+        ], check=True, capture_output=True, text=True).stdout)["streams"][0]
+        self.assertEqual(subtitle["tags"]["language"], "zho")
 
     def test_preview_rejects_overlapping_or_unordered_cues_without_output(self):
         self.write_manifest()
@@ -83,6 +89,48 @@ class CreativeMediaIntegrityTest(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("must be in time order and must not overlap", result.stderr)
                 self.assertFalse((self.root / f"{name}.mp4").exists())
+
+    def test_burn_captions_are_visible_without_player_subtitles(self):
+        self.items[1]["language"] = "zh-CN"
+        self.write_manifest()
+        edit = json.loads((self.root / "edit.json").read_text())
+        edit.update(width=360, height=640)
+        edit["caption_mode"] = "burn"
+        self.write_captions("1\n00:00:00,000 --> 00:00:00,900\n早上好，咖啡已经准备好了。\n")
+        self.write_json("edit.json", edit)
+        # Exercise spaces and filter metacharacters in the project/output path.
+        original = self.root
+        self.root = original / "customer's cut: [r1], final"
+        self.root.mkdir()
+        for path in original.iterdir():
+            if path.is_file():
+                shutil.move(path, self.root / path.name)
+        result = self.run_helper("render_preview.py", "burned.mp4")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        pixels = subprocess.run([
+            FFMPEG, "-v", "error", "-ss", "0.3", "-i", self.root / "burned.mp4",
+            "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
+        ], check=True, capture_output=True).stdout
+        self.assertGreater(sum(value > 32 for value in pixels), 10, "captions must appear in the video pixels")
+        text_x = [index // 3 % 360 for index, value in enumerate(pixels) if value > 32]
+        self.assertGreater(min(text_x), 18, "portrait captions must stay inside the left safe margin")
+        self.assertLess(max(text_x), 342, "portrait captions must stay inside the right safe margin")
+        streams = json.loads(subprocess.run([
+            FFPROBE, "-v", "error", "-select_streams", "s:0", "-show_streams",
+            "-of", "json", self.root / "burned.mp4",
+        ], check=True, capture_output=True, text=True).stdout)["streams"]
+        self.assertEqual(streams, [], "burned delivery must not show duplicate player subtitles")
+
+    def test_preview_rejects_invalid_caption_mode_without_output(self):
+        self.write_manifest()
+        edit = json.loads((self.root / "edit.json").read_text())
+        for mode, captions, message in (("typo", "captions", "caption_mode must"), ("burn", None, "require a captions item")):
+            edit.update(caption_mode=mode, captions=captions)
+            self.write_json("edit.json", edit)
+            result = self.run_helper("render_preview.py", "invalid.mp4")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(message, result.stderr)
+            self.assertFalse((self.root / "invalid.mp4").exists())
 
     def test_preview_checks_transitive_dependencies_and_ignores_unrelated_pending_work(self):
         self.items[1]["depends_on"] = ["script"]
@@ -136,3 +184,40 @@ class CreativeMediaIntegrityTest(unittest.TestCase):
         channels = list(struct.iter_unpack("<hh", samples))
         self.assertGreater(max(abs(left - right) for left, right in channels), 1000)
         self.assertGreater(sum(left**2 for left, _ in channels), 1.25 * sum(right**2 for _, right in channels))
+
+    def test_mix_controls_change_rendered_audio_and_reject_excess_gain(self):
+        subprocess.run([
+            FFMPEG, "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+            "-t", "1", "-c:a", "pcm_s16le", str(self.root / "line.wav"),
+        ], check=True, capture_output=True)
+        self.items.extend([
+            {"id": "speech", "kind": "speech", "status": "approved", "path": "line.wav"},
+            {"id": "bed", "kind": "music", "status": "approved", "path": "line.wav"},
+        ])
+        self.write_manifest()
+        edit = {"width": 64, "height": 64, "fps": 30,
+                "shots": [{"id": "shot", "seconds": 1}],
+                "narration": [{"id": "speech", "start_seconds": 0, "volume": 0}],
+                "music": "bed", "music_volume": 0}
+        energies = []
+        for name, speech_volume, music_volume in (("silent", 0, 0), ("voice", 2, 0), ("music", 0, 0.5)):
+            edit["narration"][0]["volume"] = speech_volume
+            edit["music_volume"] = music_volume
+            self.write_json("edit.json", edit)
+            result = self.run_helper("render_preview.py", f"{name}.mp4")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            samples = subprocess.run([
+                FFMPEG, "-v", "error", "-i", self.root / f"{name}.mp4",
+                "-map", "0:a:0", "-f", "s16le", "-",
+            ], check=True, capture_output=True).stdout
+            energies.append(sum(value**2 for (value,) in struct.iter_unpack("<h", samples)))
+        self.assertEqual(energies[0], 0)
+        self.assertGreater(energies[1], 10 * energies[2])
+        self.assertGreater(energies[2], 100000)
+        for speech_volume, music_volume in ((4.1, 0), (1, 1.1), (-1, 0)):
+            edit["narration"][0]["volume"] = speech_volume
+            edit["music_volume"] = music_volume
+            self.write_json("edit.json", edit)
+            result = self.run_helper("render_preview.py", "invalid-gain.mp4")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse((self.root / "invalid-gain.mp4").exists())

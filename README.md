@@ -157,6 +157,22 @@ and its CSS/JavaScript still load and that a HEAD request to
 `server/data/minimax.db` returns 404. Until then, the previous site remains live.
 The controlled localhost server and fixtures are not published to Pages.
 
+## Creative project delivery
+
+The [project Skill](.agents/skills/minimax-studio-creative/SKILL.md) includes a
+local MP4 renderer and a checked media ZIP. Its JSON edit can be rebuilt with
+the helper; it is not a native NLE timeline. Include a shareable production
+recipe as a declared dependency to preserve voices, prompts and references.
+
+For social uploads, use `caption_mode: "burn"` in the edit JSON. This needs
+FFmpeg with libass and suitable fonts; check the rendered Chinese glyphs.
+The default `"soft"` keeps selectable subtitles. Both preserve the source SRT
+in the project package. Narration `volume` (0–4, default 1) and `music_volume`
+(0–1, default 0.20) allow mix adjustment after listening. See the
+[edit plan contract](.agents/skills/minimax-studio-creative/references/project.md#edit-plan).
+Fixture assembly checks do not verify real-model creative quality or Agensi
+buyer generation, billing and delivery.
+
 ## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md) for version history and the

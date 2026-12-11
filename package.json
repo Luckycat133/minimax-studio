@@ -1,6 +1,6 @@
 {
   "name": "minimax-studio",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "private": true,
   "description": "minimax-studio: minimal dev dependency root for puppeteer-based tooling",
   "devDependencies": {

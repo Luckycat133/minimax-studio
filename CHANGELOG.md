@@ -16,6 +16,17 @@ at `0.1.0`.
 - Align `REPOSITORY_AUDIT.md`, `README.md`, `AGENTS.md`, and LLM reference docs with current Node 22 CI gates, v0.3.4 server manifest removal, and the 27-file Pages allowlist; add unit and adversarial regression test suites.
 - Index pending job identities once per enqueue batch instead of rescanning all historical jobs for every item. Preserve insertion order, recovery operation identity and explicit retries of terminal jobs.
 
+## [0.3.5] - 2026-12-11
+
+- Add opt-in burned captions for social MP4 delivery while preserving the
+  original SRT in the media package and the default selectable subtitle mode.
+  Tag supported Chinese and English soft subtitle tracks with their language.
+- Allow per-line narration gain and adjustable music volume. Verify rendered
+  caption pixels, subtitle display behavior, special-character paths and
+  actual mixed audio in media integration tests.
+- Preserve reproducible production settings in a declared recipe file and
+  clarify the JSON handoff and real-model acceptance boundaries.
+
 ## [0.3.4] - 2026-12-02
 
 - Remove the unused historical backend package and lockfile (15 direct dependencies,

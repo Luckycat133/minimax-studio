@@ -39,6 +39,10 @@ Run `python3 scripts/package_project.py PROJECT_ROOT NEW_OUTPUT.zip` from the Sk
 
 The ZIP includes an export manifest with file sizes and SHA-256 digests. Private quote/job IDs and working records stay in the project. Declare edit-plan JSON as `storyboard` to include it. Before delivering editable timelines, extract the ZIP into a separate directory and render each included edition from that directory using only its packaged files. This checks that the declared dependencies cover the media actually referenced by each edit. For an incomplete handoff, give the available files and identify pending assets. This creative ZIP is an editor handoff with a version 1 creative manifest. The Studio voice workspace uses a separate archive format.
 
+The JSON edit is rebuildable with this helper. It is not a native Resolve, Premiere or Final Cut timeline. Describe that scope when delivering the package.
+
+Save a shareable production recipe as a separate `script` or `storyboard` item, for example `planning/recipe.json`, and make the generated assets depend on it. Include the literal dialogue, voice IDs and settings, model IDs, generation prompts and reference asset IDs needed to reproduce those assets. Preserve unknown historical settings as unknown. Do not include credentials, job/quote handles or signed URLs. Arbitrary working-manifest metadata is deliberately omitted by the packager; declaring the recipe file preserves its contents in a selected delivery.
+
 ## Edit plan
 
 For a rendered preview, create `edit.json` in the project, using approved asset IDs from the manifest. Example for one five-second shot:
@@ -60,3 +64,7 @@ Run `python3 scripts/render_preview.py PROJECT_ROOT NEW_PREVIEW.mp4`. For multip
 Use `source_start_seconds` on a shot to reuse a later segment of its approved source clip. It defaults to zero and is measured from the source video's first frame. `seconds` is still the shot's duration in the edit, rounded to output frames. The selected window must fit the source. Set `native_audio_volume` between 0 and 1 to mix in the original sound. It defaults to zero. A nonzero value requires an audio track and uses the same in-point while preserving that track's timing relative to the picture.
 
 Prepare chronological, non-overlapping cues for the MP4 subtitle track. Combine simultaneous caption text into one cue where needed. The ZIP preserves the source SRT. Keep the original media and SRT files for an editor.
+
+`caption_mode` defaults to `"soft"`, with a selectable `mov_text` subtitle track. Set `"caption_mode": "burn"` for captions that remain visible when a social platform discards subtitle tracks. Burn mode requires FFmpeg with the libass `subtitles` filter and a font covering the caption language. Inspect an actual rendered Chinese frame for missing glyphs before delivery. It renders captions into the picture and omits the soft track to avoid duplicate display; the source SRT remains in the ZIP. Soft tracks use `zho` or `eng` metadata for supported Chinese/English language tags, otherwise `und`.
+
+Each narration entry accepts `volume` from 0 to 4, default 1. `music_volume` accepts 0 to 1, default 0.20. Adjust these gains after listening to the combined mix so dialogue remains intelligible. The limiter protects the mix from clipping; it does not establish a good creative balance.
