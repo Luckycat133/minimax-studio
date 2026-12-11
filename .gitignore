@@ -29,6 +29,9 @@ build/
 _site/
 __pycache__/
 
+# Local creative source media, account screenshots and verification artifacts
+/artifacts/minimax-studio-creative/
+
 # Logs
 *.log
 npm-debug.log*

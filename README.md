@@ -159,6 +159,9 @@ The controlled localhost server and fixtures are not published to Pages.
 
 ## Creative project delivery
 
+Continuation notes, local artifact locations and open acceptance work are in
+[HANDOFF.md](HANDOFF.md).
+
 The [project Skill](.agents/skills/minimax-studio-creative/SKILL.md) includes a
 local MP4 renderer and a checked media ZIP. Its JSON edit can be rebuilt with
 the helper; it is not a native NLE timeline. Include a shareable production
