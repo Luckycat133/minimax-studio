@@ -7,7 +7,7 @@ import { QUEUE_JOB_LABELS, statusLabel, loadProductionDraft, saveProductionDraft
 const $ = id => document.getElementById(id);
 const browserStorage = () => { try { return window.localStorage; } catch { return null; } };
 const assets = new Map(), audioURLs = new Map(), audioStore = new AudioStore(), unpersistedAssets = new Set();
-let restoreEpoch = 0;
+let restoreEpoch = 0, restoringAudio = null, exportingArchive = false;
 let unsavedAudio = false, pendingAudio = false, service = { enabled: false, reason: '未连接本地生成服务' };
 const initialDraft = loadProductionDraft(browserStorage());
 let production = initialDraft.production;
@@ -120,10 +120,23 @@ function download(bytes, filename, mime) {
 }
 function requireSaved() { if (dirty) { notify('请先保存或撤销当前台词修改，再导出', true); return false; } return true; }
 async function exportProduction(approvedOnly) {
-  if (!requireSaved()) return;
-  const result = await buildProductionExport(production, assets, { approvedOnly });
-  download(zipFiles(result.files), approvedOnly ? 'minimax-dialogue-approved.zip' : 'minimax-dialogue-workspace.zip', 'application/zip');
-  notify(approvedOnly ? `已导出「${result.manifest.project}」${result.manifest.summary.approved} 条审核成品，文件与清单一致` : `已备份项目与可用录音；仍有 ${result.manifest.summary.unresolved} 条未完成，不应作为完整成品交付`);
+  if (exportingArchive || !requireSaved()) return;
+  exportingArchive = true;
+  try {
+    const restore = restoringAudio;
+    if (restore) {
+      const draft = production, epoch = restoreEpoch;
+      notify('正在读取浏览器录音；校验完成后会自动导出。');
+      await restore;
+      if (production !== draft || restoreEpoch !== epoch) {
+        return notify('项目在读取录音时已变更；本次未导出，请重新操作。', true);
+      }
+      if (!requireSaved()) return;
+    }
+    const result = await buildProductionExport(production, assets, { approvedOnly });
+    download(zipFiles(result.files), approvedOnly ? 'minimax-dialogue-approved.zip' : 'minimax-dialogue-workspace.zip', 'application/zip');
+    notify(approvedOnly ? `已导出「${result.manifest.project}」${result.manifest.summary.approved} 条审核成品，文件与清单一致` : `已备份项目与可用录音；仍有 ${result.manifest.summary.unresolved} 条未完成，不应作为完整成品交付`);
+  } finally { exportingArchive = false; }
 }
 $('export-btn').addEventListener('click', () => action(() => exportProduction(true)));
 $('draft-export-btn').addEventListener('click', () => action(() => exportProduction(false)));
@@ -219,8 +232,15 @@ function pruneAssets() {
   for (const id of assets.keys()) if (!needed.has(id)) { assets.delete(id); if (audioURLs.has(id)) { URL.revokeObjectURL(audioURLs.get(id)); audioURLs.delete(id); } unpersistedAssets.delete(id); }
   unsavedAudio = unpersistedAssets.size > 0;
 }
-async function restoreAssets() {
-  const epoch = ++restoreEpoch; let missing = 0, limited = false;
+function restoreAssets() {
+  const task = restoreAssetsAt(++restoreEpoch);
+  restoringAudio = task;
+  const clear = () => { if (restoringAudio === task) restoringAudio = null; };
+  task.then(clear, clear);
+  return task;
+}
+async function restoreAssetsAt(epoch) {
+  let missing = 0, limited = false;
   for (const take of production.takes) {
     if (epoch !== restoreEpoch) return; if (assets.has(take.asset_id)) continue;
     try {

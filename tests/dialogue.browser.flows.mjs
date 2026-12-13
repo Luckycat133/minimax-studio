@@ -202,6 +202,51 @@ for take in m['takes']:
     await restored.screenshot({ path: join(output, 'fixture-restored-20-lines.png'), fullPage: true });
     passed('repeat WAV import preserves rejected take; simulated player failure recovers; 20-line approved ZIP preserves bytes, cast and review state across fresh storage');
 
+    // Hold the real digest at one asynchronous boundary after IndexedDB reads
+    // persisted WAV bytes. This reproduces a slow device without replacing storage,
+    // the renderer, audio metadata, the ZIP exporter, or the eventual digest.
+    const slowRestore = await page.evaluateOnNewDocument(() => {
+      const digest = crypto.subtle.digest.bind(crypto.subtle);
+      const ready = new Promise(resolve => { window.releaseFixtureAudioRestore = resolve; });
+      crypto.subtle.digest = async (...args) => {
+        window.fixtureAudioRestoreReading = true;
+        await ready;
+        return digest(...args);
+      };
+      const click = HTMLAnchorElement.prototype.click;
+      window.fixtureArchiveDownloads = [];
+      HTMLAnchorElement.prototype.click = function () {
+        if (this.download.endsWith('.zip')) window.fixtureArchiveDownloads.push(this.download);
+        return click.call(this);
+      };
+    });
+    const reloadDir = join(output, 'reload-backup-download');
+    await mkdir(reloadDir, { recursive: true });
+    await downloadClient.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: reloadDir, browserContextId: context.id });
+    try {
+      await page.reload({ waitUntil: 'networkidle0' });
+      await page.waitForFunction(() => window.fixtureAudioRestoreReading);
+      assert.equal(await text(page, '#count-approved'), '0');
+      await page.click('#draft-export-btn');
+      await page.waitForFunction(() => /正在读取浏览器录音|已备份项目/.test(document.getElementById('notice').textContent));
+      assert.deepEqual(await page.evaluate(() => window.fixtureArchiveDownloads), [], 'ZIP started before persisted WAV validation finished');
+      await page.evaluate(() => window.releaseFixtureAudioRestore());
+      const backup = join(reloadDir, 'minimax-dialogue-workspace.zip');
+      await waitUntil(async () => { try { await access(backup); return true; } catch { return false; } }, 'Deferred backup did not finish after release');
+      assert.deepEqual(await page.evaluate(() => window.fixtureArchiveDownloads), ['minimax-dialogue-workspace.zip']);
+      execFileSync('python3', ['-c', `import zipfile,json,sys
+before=zipfile.ZipFile(sys.argv[1]); after=zipfile.ZipFile(sys.argv[2])
+assert after.testzip() is None
+assert sorted(before.namelist())==sorted(after.namelist())
+assert all(before.read(entry)==after.read(entry) for entry in before.namelist())
+assert len([entry for entry in after.namelist() if entry.endswith(".wav")])==41
+`, zipPath, backup]);
+      passed('one-click backup after reload waits for IndexedDB WAV validation and keeps all 41 archived WAV paths byte-identical');
+    } finally {
+      await page.evaluate(() => window.releaseFixtureAudioRestore?.());
+      await page.removeScriptToEvaluateOnNewDocument(slowRestore.identifier);
+    }
+
     const disabledService = createDialogueServer({ rootDir: root, provider: disabledProvider }); services.push(disabledService);
     const disabledAddress = await disabledService.start({ port: 0 });
     const { page: offPage } = await newPage(disabledAddress.origin); await offPage.goto(disabledAddress.url, { waitUntil: 'networkidle0' });

@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { webcrypto } from 'node:crypto';
 import { exportFiles, sampleProject } from '../js/dialogue-core.mjs';
+import { readStoredZip } from '../js/production-core.mjs';
 const { JSDOM } = createRequire(import.meta.url)('jsdom');
 const html = readFileSync(new URL('../dialogue.html', import.meta.url), 'utf8');
 const { IDBFactory } = createRequire(import.meta.url)('fake-indexeddb');
@@ -19,7 +20,7 @@ const tick=()=>new Promise(resolve=>setTimeout(resolve,25));
 function setup(saved, options={}) {
   const dom = new JSDOM(html, { url: 'https://offline.test/dialogue.html', runScripts: 'outside-only' });
   const { window } = dom;
-  window.TextEncoder = TextEncoder; window.TextDecoder=TextDecoder; window.indexedDB=options.indexedDB ?? new IDBFactory(); Object.defineProperty(window,'crypto',{value:webcrypto}); window.confirm = () => false;
+  window.TextEncoder = TextEncoder; window.TextDecoder=TextDecoder; window.indexedDB=options.indexedDB ?? new IDBFactory(); Object.defineProperty(window,'crypto',{value:options.crypto ?? webcrypto}); window.confirm = () => false;
   window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   window.HTMLDialogElement.prototype.close = function () { this.open = false; };
   const blobs = [], downloads = [];
@@ -399,3 +400,66 @@ test('DOM v2: asynchronously restored approved audio updates delivery labels wit
     assert.equal(restored.$('save-btn').disabled,false);
   } finally { restored.dom.window.close(); }
 });
+
+// Keep the normal persisted audio read and digest; hold completion solely to
+// put the UI at a deterministic point between restore start and publish.
+async function setupHeldAudioRestore() {
+  const idb = new IDBFactory(), bytes = fixtureWav();
+  const first = setup(JSON.stringify(singleProject()), { indexedDB: idb });
+  let saved, take;
+  try {
+    await importWav(first, bytes);
+    first.$('take-list').querySelector('button').click();
+    saved = JSON.stringify(first.productionState()); take = first.productionState().takes[0];
+  } finally { first.dom.window.close(); }
+  let release, reading = false;
+  const ready = new Promise(resolve => { release = resolve; });
+  const crypto = { randomUUID: webcrypto.randomUUID.bind(webcrypto), subtle: {
+    digest: async (...args) => { reading = true; await ready; return webcrypto.subtle.digest(...args); }
+  } };
+  const restored = setup(saved, { indexedDB: idb, crypto });
+  await until(() => reading);
+  return { restored, release, bytes, take };
+}
+
+for (const [button, archive] of [
+  ['draft-export-btn', 'minimax-dialogue-workspace.zip'],
+  ['export-btn', 'minimax-dialogue-approved.zip']
+]) test(`DOM v2: ${archive} waits for WAV restoration and downloads once`, async () => {
+  const { restored, release, bytes, take } = await setupHeldAudioRestore();
+  try {
+    assert.equal(restored.$('count-approved').textContent, '0');
+    restored.click(button);
+    restored.click(button);
+    await tick();
+    assert.equal(restored.downloads.length, 0);
+    assert.match(restored.$('notice').textContent, /正在读取浏览器录音/);
+    release();
+    await until(() => restored.downloads.length > 0);
+    await tick();
+    assert.deepEqual(restored.downloads.map(item => item.filename), [archive]);
+    const files = readStoredZip(new Uint8Array(await restored.downloads[0].blob.arrayBuffer()));
+    assert.deepEqual(files[take.filename], bytes);
+    assert.deepEqual(files[`takes/${take.take_id}.wav`], bytes);
+    const manifest = JSON.parse(new TextDecoder().decode(files['manifest.json']));
+    assert.equal(manifest.deliverable_complete, true);
+    assert.deepEqual(manifest.summary, { total: 1, approved: 1, unresolved: 0 });
+  } finally { release(); restored.dom.window.close(); }
+});
+
+for (const saveEdit of [false, true])
+  test(`DOM v2: an edit ${saveEdit ? 'saved' : 'left unsaved'} while waiting cancels archive download`, async () => {
+    const { restored, release } = await setupHeldAudioRestore();
+    try {
+      restored.click('draft-export-btn');
+      restored.input('text', '等待期间改写台词');
+      if (saveEdit) restored.click('save-btn');
+      release();
+      const notice = saveEdit ? /项目在读取录音时已变更/ : /请先保存或撤销/;
+      await until(() => notice.test(restored.$('notice').textContent));
+      assert.equal(restored.downloads.length, 0);
+      assert.equal(restored.$('text').value, '等待期间改写台词');
+      assert.equal(restored.$('save-btn').disabled, saveEdit);
+      assert.equal(restored.productionState().takes.length, 1);
+    } finally { release(); restored.dom.window.close(); }
+  });

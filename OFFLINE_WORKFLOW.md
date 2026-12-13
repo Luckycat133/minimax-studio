@@ -96,6 +96,10 @@ Work packages use bounded uncompressed ZIP with verified CRC, headers, paths,
 SHA-256 and WAV structure on restore. Other ZIP styles/compression are rejected
 with a clear error; this is a round-trip format for this tool, not a generic unzip.
 The archive preserves all available takes but reports missing files honestly.
+If you click a backup or final export while the browser is restoring saved
+recordings, the ZIP downloads automatically after they are checked. Switching
+projects or editing the draft while waiting cancels the download; save your
+changes and export again.
 
 Limits: 500 lines, 100 revisions/line, 1,000 takes, 2 MiB metadata, 20 MiB/imported
 WAV, 100 MiB unique in-memory audio, 128 MiB packed audio payload, 130 MiB ZIP input.
