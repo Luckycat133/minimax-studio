@@ -17,7 +17,7 @@ contains two strictly separated surfaces:
 2. **Legacy multimodal workbench (maintenance mode)**: `index.html`,
    `css/styles.css`, `css/themes.css`, `js/app.js`, `js/workbench-mode.js`,
    `js/workbench-session.js`, `js/works-gallery.js`, `js/config-panel.js`,
-   `js/result-viewer.js`, `js/studio-runner.js`, `js/model-adapters.js`,
+   `js/result-viewer.js`, `js/studio-runner.js`, `js/workbench-generation.js`, `js/model-adapters.js`,
    `js/api.js`, `js/backend-api.js`, `js/models.js`, `js/templates.js`,
    `js/utils.js`, `js/polyfills.js`. See [references/legacy-media.md](references/legacy-media.md)
    when working on legacy Direct Mode, Backend Mode, or media retry/download flows.
