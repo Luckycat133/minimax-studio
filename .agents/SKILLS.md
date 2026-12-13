@@ -1,8 +1,6 @@
-# Curated Project Skill Routing
+# Project skills
 
-This repository keeps task-specific Skills in `.agents/skills`. Codex (`.codex/skills`) and Claude (`.claude/skills`) entry directories symlink to the same project-owned copies.
-
-Load only the Skill whose trigger matches the current task. Existing repository instructions (`AGENTS.md`, `README.md`) and the user's current request take priority over a Skill.
+Use the matching project skill in `.agents/skills/` first. Add specialists only as needed. Follow the user and repository rules.
 
 | Skill | Use here for |
 |---|---|
@@ -12,13 +10,7 @@ Load only the Skill whose trigger matches the current task. Existing repository 
 | [github-actions](skills/github-actions/SKILL.md) | Static Pages publishing (`.github/workflows/static.yml`) and CodeQL security workflows |
 | `ui-ux-pro-max` (global) | Searchable UI/UX design, accessibility, and interface guidance via global skill (`~/.gemini/config/skills/ui-ux-pro-max`) |
 
-## Maintenance rules
-
-- Keep domain and implementation Skills in the project (`.agents/skills/`) instead of duplicating them in global directories.
-- Remove mismatched or duplicate local skills (for example, Playwright `webapp-testing` when this repo uses Puppeteer, or `frontend-design` covered by global `ui-ux-pro-max`).
-- Prefer symlinks in `.claude/skills/` and `.codex/skills/` so all tools read the same maintained source.
-- Add or expand a Skill only when it captures repeatable project knowledge not already obvious from code or repository documentation.
-- For small changes, run focused checks first and expand testing only when failures, risk, or new scope justify it.
+Keep reusable local knowledge here. Link clients to the maintained source, never an archived copy. Start with focused checks.
 
 ## Bundled GitHub Actions references
 

@@ -1,14 +1,9 @@
-# Agent entry
-
-Read `README.md` and `.agents/SKILLS.md` before substantive work. Use the project-local Skill whose trigger matches the task. Preserve existing work, keep changes scoped, and run focused checks proportional to the change.
-
-## Repository entry points & boundaries
-
-- **Voice-production workspace (active candidate)**: `dialogue.html`, `css/dialogue.css`, `js/dialogue.mjs`, `js/dialogue-core.mjs`, `js/dialogue-state.mjs`, `js/production-core.mjs`, `js/production-storage.mjs`, `js/production-queue.mjs`.
-- **Loopback speech & fixture services**: `server/dialogue-server.mjs`, `server/dialogue-provider.mjs` (`/api/dialogue/*`, generation disabled by default), `server/studio-server.mjs` (zero-quota multimodal fixtures), and shared `server/loopback-http.mjs`.
-- **Packaging scripts**: `scripts/build_pages.py` (27-file explicit public allowlist into fresh `_site/`) and `scripts/build_offline.py` (standalone offline voice-workspace HTML).
-- **Multimodal workbench**: `index.html`, `js/app.js`, `js/workbench-mode.js`, `js/workbench-session.js`, `js/works-gallery.js`, `js/config-panel.js`, `js/result-viewer.js`, `js/studio-runner.js`, `js/model-adapters.js`, `js/models.js`, `js/api.js`, `js/backend-api.js`, `js/templates.js`, `js/utils.js`. Legacy auth/works routes (from the removed Express server) and the separate `/api/dialogue/*` are not part of the controlled fixture contract.
-- **Safety boundary**: Never trigger live paid MiniMax API calls or expose real API keys (`server/.env`, `minimax_api_key`, `server/data/minimax.db`) unless explicitly authorized.
+# MiniMax Studio
+Read [README](README.md) and select a [project skill](.agents/SKILLS.md). Keep existing work intact. Use focused checks.
+- Voice candidate: dialogue.html, css/dialogue.css, js/dialogue*.mjs and js/production*.mjs. server/dialogue-{server,provider}.mjs handle /api/dialogue/* with generation off by default.
+- Legacy workbench: index.html, js/app.js and js/workbench-*.js. server/studio-server.mjs provides zero-quota fixtures. Both servers use server/loopback-http.mjs. Legacy Express auth/works and voice routes fall outside the fixture contract.
+- scripts/build_pages.py builds a clean _site/ from the explicit allowlist. scripts/build_offline.py produces the standalone voice HTML.
+- No live paid calls without explicit authorization. Protect server/.env, minimax_api_key and server/data/minimax.db.
 
 ## Verification commands
 

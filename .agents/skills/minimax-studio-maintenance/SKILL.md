@@ -22,13 +22,8 @@ contains two strictly separated surfaces:
 A skill or documentation update does not activate deployment or authorize paid
 MiniMax generation.
 
-## Build and test entry points
-
-- The table in [AGENTS.md](../../../AGENTS.md) lists the project commands. Run `npm test` for all unit and DOM suites. For a focused voice workspace DOM check, use `npm run test:dom`.
-- For Chromium, use `npm run test:browser` for voice recording and standalone HTML, `npm run test:browser:legacy` for the legacy UI, and `npm run test:browser:studio` for the controlled multimodal service and its proxy recovery flow.
-- Start the voice workspace with `npm run dialogue`. Its loopback `/api/dialogue/*` service requires explicit enablement and a budget for live speech. Start the multimodal workbench with `npm run studio` for local fixtures. The historical `server/server.js` auth/works backend remains absent.
-- `npm run build` packages the exact `PUBLIC_FILES` allowlist in `scripts/build_pages.py` into a fresh `_site/`. Run `python3 -m unittest discover -s tests -v` after changing public assets, the standalone HTML builder or the creative helpers.
-- `npm run build:offline` creates the standalone HTML. To select another fresh filename, run `python3 scripts/build_offline.py <output.html>`.
+## Build and test
+Use the [command table](../../../AGENTS.md). Voice generation requires explicit enablement and a budget. The studio server exposes fixtures only. Check PUBLIC_FILES and the fresh _site/ for Pages. For a custom standalone target, use `python3 scripts/build_offline.py <output.html>`.
 
 ## Verification & safety rules
 
