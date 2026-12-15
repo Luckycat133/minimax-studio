@@ -130,6 +130,7 @@ class App {
     let storage;
     try { storage = window.sessionStorage; } catch {}
     this.localStudio = new StudioOperationAPI({ storage });
+    const verifiedOwners = new WeakMap();
     this.studioRunner = new StudioOperationRunner({
       localStudio: this.localStudio,
       cancelBtn: this.studioCancel,
@@ -139,9 +140,29 @@ class App {
       isGenerating: () => this.isGenerating,
       getCurrentModel: () => this.currentModel,
       onSwitchModel: modality => this.switchModel(modality),
-      onRenderResult: (result, params, audio) => this.renderResult(result, params, audio),
+      onRenderResult: (result, params, audio, id) => {
+        this.renderResult(result, params, audio);
+        const link = audio && this.resultContent.querySelector('.audio-download');
+        if (link) verifiedOwners.set(link, id);
+      },
       onShowEmpty: () => this.showEmpty(),
-      onRenderError: message => this.renderError(message),
+      onRenderError: message => {
+        const refresh = this._refreshingStudioAudio;
+        const link = refresh?.link;
+        if (!link?.isConnected || verifiedOwners.get(link) !== refresh.id
+            || link !== this.resultContent.querySelector('.audio-download')
+            || !this._viewer.blobs.urls.includes(link.href)
+            || this.localStudio.remembered()
+            || (this.localStudio.last && this.localStudio.last !== refresh.id)) {
+          return this.renderError(message);
+        }
+        // Keep the old, verified player. Never substitute bytes from a failed read.
+        const notice = this.resultContent.querySelector('.studio-refresh-error') || document.createElement('p');
+        notice.className = 'studio-refresh-error';
+        notice.setAttribute('role', 'alert');
+        notice.textContent = '恢复失败：' + message + '。本页上次已校验的音频仍可下载，请及时另存。';
+        if (!notice.isConnected) this.resultContent.prepend(notice);
+      },
       onToast: (msg, type) => Utils.showToast(msg, type)
     });
     this.apiStatus.textContent = '本地后台 · 演示数据（零额度）';
@@ -351,7 +372,14 @@ class App {
   closeLightbox() { this._ensureViewer().closeLightbox(); }
 
   updateStudioActions() { this.studioRunner?.updateActions(); }
-  resumeStudioOperation() { return this.studioRunner?.resume(); }
+  async resumeStudioOperation() {
+    if (!this.studioRunner || this.isGenerating || this._cancellingStudio) return;
+    // Capture the exact displayed instance before a 404 expires its remote handle.
+    const id = !this.localStudio.remembered() && this.localStudio.last;
+    this._refreshingStudioAudio = id && { id, link: this.resultContent.querySelector('.audio-download') };
+    try { await this.studioRunner.resume(); }
+    finally { this._refreshingStudioAudio = null; }
+  }
   cancelStudioOperation() { return this.studioRunner?.cancel(); }
 
   sendLyricsToMusic() {

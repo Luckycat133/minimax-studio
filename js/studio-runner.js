@@ -113,7 +113,7 @@ class StudioOperationRunner {
     }
     if (state.status !== 'completed' || !_STUDIO_MODELS.isModelSupported(state.modality, true)) return;
     if (state.modality !== this.getCurrentModel()) this.onSwitchModel(state.modality);
-    this.onRenderResult(state.result, {}, audio);
+    this.onRenderResult(state.result, {}, audio, state.id);
     this.localStudio.rememberResult(state.id);
     this.localStudio.remember(null);
     this.onToast?.('已取得本地演示结果', 'success');

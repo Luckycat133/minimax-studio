@@ -13,13 +13,18 @@ export class ProductionQueue {
     }
     this.emit();
   }
-  async start(onlyJobId=null){
+  async start(onlyJobId=null, checkCurrent){
     if(this.running)return;this.running=true;this.paused=false;this.emit();
     try{
       while(!this.paused){
         const job=this.jobs.find(item=>item.status==='queued'&&(onlyJobId===null||item.job_id===onlyJobId));if(!job)break;
         job.status='running';this.currentAbort=new AbortController();this.emit();
-        try{await this.run(job,this.currentAbort.signal);job.status='done';}
+        try{
+          if(checkCurrent)await this.run(job,this.currentAbort.signal,checkCurrent);
+          else await this.run(job,this.currentAbort.signal);
+          checkCurrent?.();
+          job.status='done';
+        }
         catch(error){job.status=error.code==='STALE'?'stale':error.name==='AbortError'?'uncertain':'failed';job.error=error.message;job.uncertain=Boolean(error.uncertain)||error.name==='AbortError';}
         this.currentAbort=null;this.emit();
         if(onlyJobId!==null){this.paused=this.jobs.some(item=>item.status==='queued');break;}

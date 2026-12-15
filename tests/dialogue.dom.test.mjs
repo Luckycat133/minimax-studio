@@ -62,6 +62,39 @@ test('DOM: invalid/duplicate CSV never applies; Cancel and close keep original p
   app.click('import-cancel'); assert.equal(app.$('import-dialog').open, false); assert.equal(app.$('count-total').textContent, '20');
   app.click('import-btn'); app.click('import-close'); assert.equal(app.$('import-dialog').open, false); app.dom.window.close();
 });
+for (const format of ['csv', 'json']) {
+  for (const valid of [false, true]) {
+    test('DOM: text file UTF-8 ' + format + (valid ? ' accepts BOM and literal replacement characters' : ' rejects broken bytes before Apply'), async t => {
+      const app = setup();
+      t.after(() => app.window.close());
+      app.input('text', '导入前的版本'); app.click('save-btn');
+      const before = app.window.localStorage.getItem('minimax_studio_production_v2');
+      app.click('import-btn');
+      app.input('import-text', 'line_id,character,text\nSC01_L001,甲,旧预览');
+      app.click('preview-btn'); assert.equal(app.$('apply-import').disabled, false);
+
+      const project = sampleProject();
+      project.lines[0].text = 'TOKEN';
+      const input = format === 'csv' ? 'line_id,character,text\nSC01_L001,甲,TOKEN' : JSON.stringify(project);
+      const [prefix, suffix] = input.split('TOKEN');
+      const legal = '春🌿 あ 한 e\u0301 \uFFFD';
+      const file = new Blob(['\uFEFF', prefix, valid ? legal : Uint8Array.of(0xe4, 0xb8), suffix]);
+      Object.defineProperty(app.$('import-file'), 'files', { value: [file] });
+      app.$('import-file').dispatchEvent(new app.window.Event('change'));
+      await tick();
+      assert.equal(app.window.localStorage.getItem('minimax_studio_production_v2'), before);
+      assert.equal(app.$('apply-import').disabled, !valid);
+      if (!valid) {
+        assert.match(app.$('import-error').textContent, /UTF-8/);
+        assert.equal(app.$('import-preview').textContent, '');
+      }
+      app.click('apply-import'); await tick();
+      if (valid) assert.equal(app.state().lines[0].text, legal);
+      else assert.equal(app.window.localStorage.getItem('minimax_studio_production_v2'), before);
+    });
+  }
+}
+
 test('DOM: CSV preview invalidates when edited; atomic merge changes only matching ID', async () => {
   const app = setup(); app.click('import-btn'); const csv = 'line_id,character,text\nSC01_L002,顾青,新台词';
   app.input('import-text', csv); app.click('preview-btn'); assert.match(app.$('import-preview').textContent, /更新 1 条/);
@@ -70,10 +103,73 @@ test('DOM: CSV preview invalidates when edited; atomic merge changes only matchi
   assert.equal(app.state().lines[1].revision, 2); assert.deepEqual(app.state().lines.slice(2), sampleProject().lines.slice(2));
   app.dom.window.close();
 });
+for (const mode of ['paste', 'reopen', 'current']) {
+  test('DOM: pending import error belongs only to the current file and dialog: ' + mode, async t => {
+    const app = setup(); t.after(() => app.window.close());
+    app.click('import-btn');
+    let rejectRead;
+    const wait = () => new Promise((_, reject) => { rejectRead = reject; });
+    Object.defineProperty(app.$('import-file'), 'files', {
+      value: [{ name: 'waiting.csv', size: 18, text: wait, arrayBuffer: wait }],
+    });
+    app.$('import-file').dispatchEvent(new app.window.Event('change'));
+    if (mode === 'paste') {
+      app.input('import-text', 'line_id,character,text\nSC01_L001,甲,新的台词');
+      app.click('preview-btn');
+    } else if (mode === 'reopen') {
+      app.click('import-cancel'); app.click('import-btn');
+    }
+    const preview = app.$('import-preview').textContent;
+    rejectRead(new Error('unavailable')); await tick();
+    if (mode === 'current') assert.match(app.$('import-error').textContent, /文件读取失败/);
+    else assert.equal(app.$('import-error').textContent, '');
+    assert.equal(app.$('import-preview').textContent, preview);
+    assert.equal(app.$('apply-import').disabled, mode !== 'paste');
+    if (mode === 'paste') {
+      app.click('apply-import'); await tick();
+      assert.equal(app.state().lines[0].text, '新的台词');
+    }
+  });
+}
+
 test('DOM: JSON replacement strips unknown audio/key fields and still shows all missing audio', async () => {
   const app = setup(), project = sampleProject(); project.lines[0].audio = 'synthetic.wav'; project.api_key = 'synthetic';
   app.click('import-btn'); app.input('import-text', JSON.stringify(project)); app.click('preview-btn'); assert.match(app.$('import-preview').textContent, /整体替换/);
   app.click('apply-import'); await tick(); assert.deepEqual(app.state(), sampleProject()); assert.equal(app.$('count-missing').textContent, '20'); app.dom.window.close();
+});
+test('DOM: an unedited project CSV preserves multiline text, role identities, checks and approval', async t => {
+  const project = singleProject(2);
+  Object.assign(project.lines[0], { character: '甲\r\n乙', text: '第一句\r\n第二句', direction: '停顿\r接上', checks: 2 });
+  project.lines[1].character = '甲\n乙';
+  const cast = project.lines.map((line, index) => ({ character: line.character, voice_id: index ? 'male-qn-jingying' : 'male-qn-qingse' }));
+  const app = setup(JSON.stringify({ schema_version: 2, project, cast, takes: [] }));
+  t.after(() => app.window.close());
+  await importWav(app); await until(() => app.$('notice').textContent.includes('已加入真实录音'));
+  app.$('take-list').querySelector('button').click();
+  assert.equal(app.$('count-approved').textContent, '1');
+  const before = app.productionState();
+  app.click('import-btn');
+  const file = new Blob([exportFiles(project)['dialogue.csv']]);
+  Object.defineProperty(app.$('import-file'), 'files', { value: [file] });
+  app.$('import-file').dispatchEvent(new app.window.Event('change'));
+  await until(() => !app.$('apply-import').disabled);
+  assert.match(app.$('import-preview').textContent, /更新 0 条/);
+  app.click('preview-btn');
+  assert.match(app.$('import-preview').textContent, /更新 0 条/);
+  app.click('apply-import'); await until(() => app.$('notice').textContent.includes('项目已恢复'));
+  assert.deepEqual(app.productionState(), before);
+  assert.equal(app.$('count-approved').textContent, '1');
+
+  app.click('import-btn');
+  app.$('import-file').dispatchEvent(new app.window.Event('change'));
+  await until(() => !app.$('apply-import').disabled);
+  app.input('import-text', app.$('import-text').value.replace('第二句', '修改后'));
+  assert.equal(app.$('apply-import').disabled, true);
+  const prior = app.$('notice').firstChild;
+  app.click('preview-btn'); app.click('apply-import');
+  await until(() => app.state().lines[0].revision === 2 && app.$('notice').firstChild !== prior);
+  assert.equal(app.state().lines[0].text, '第一句\n修改后');
+  assert.equal(app.$('count-approved').textContent, '0');
 });
 test('DOM: export click produces actual ZIP bytes and JSON, with correct filenames', async () => {
   const app = setup(); app.click('export-btn'); await tick(); assert.equal(app.downloads.length,0); assert.match(app.$('notice').textContent,/无法最终交付/);
@@ -106,10 +202,10 @@ test('DOM: corrupted stored draft is not overwritten on startup; storage failure
 });
 test('DOM: slower file read cannot replace later user-edited import text', async () => {
   const app = setup(); app.click('import-btn'); let finish;
-  Object.defineProperty(app.$('import-file'), 'files', { value: [{ size: 20, text: () => new Promise(resolve => { finish = resolve; }) }] });
+  Object.defineProperty(app.$('import-file'), 'files', { value: [{ size: 20, arrayBuffer: () => new Promise(resolve => { finish = resolve; }) }] });
   app.$('import-file').dispatchEvent(new app.window.Event('change'));
   app.input('import-text', 'line_id,character,text\nMANUAL,甲,手动输入');
-  finish('line_id,character,text\nSTALE,乙,旧文件'); await Promise.resolve(); await Promise.resolve();
+  finish(new TextEncoder().encode('line_id,character,text\nSTALE,乙,旧文件').buffer); await Promise.resolve(); await Promise.resolve();
   assert.match(app.$('import-text').value, /MANUAL/); assert.doesNotMatch(app.$('import-text').value, /STALE/); app.dom.window.close();
 });
 
@@ -160,6 +256,31 @@ test('DOM v2: edited text makes reviewed audio stale and blocks final export wit
   const app=setup(JSON.stringify(singleProject()));await importWav(app);app.$('take-list').querySelector('button').click();
   app.input('text','这是一条新台词');app.click('save-btn');assert.equal(app.$('count-approved').textContent,'0');assert.match(app.$('take-list').textContent,/已过期/);assert.equal(app.productionState().takes.length,1);
   app.click('export-btn');await tick();assert.equal(app.downloads.length,0);assert.match(app.$('notice').textContent,/无法最终交付/);app.dom.window.close();
+});
+test('DOM v2: a late take updates only the selected old revision and preserves the editor draft', async () => {
+  const app = setup(JSON.stringify(singleProject(2)));
+  try {
+    const bytes = fixtureWav();
+    let finish;
+    Object.defineProperty(app.$('audio-file'), 'files', { value: [{
+      size: bytes.length, arrayBuffer: () => new Promise(resolve => { finish = resolve; })
+    }] });
+    app.$('audio-file').dispatchEvent(new app.window.Event('change'));
+    app.input('text', '保存为第二版'); app.click('save-btn');
+    app.$('history-panel').open = true;
+    assert.match(app.$('history-list').textContent, /v1 · 0 个保留试音版本/);
+    app.input('text', '尚未保存的第三版');
+    app.$('text').setSelectionRange(1, 3);
+    finish(bytes.buffer);
+    await until(() => app.productionState()?.takes.length === 1 && app.$('notice').textContent.includes('已加入真实录音'));
+    assert.equal(app.productionState().takes[0].revision, 1);
+    assert.match(app.$('take-list').textContent, /已过期/);
+    assert.match(app.$('history-list').textContent, /v1 · 1 个保留试音版本/);
+    assert.equal(app.$('history-panel').open, true);
+    assert.equal(app.$('text').value, '尚未保存的第三版');
+    assert.equal(app.$('text').selectionStart, 1); assert.equal(app.$('text').selectionEnd, 3);
+    assert.equal(app.$('save-btn').disabled, false);
+  } finally { app.dom.window.close(); }
 });
 test('DOM v2: corrupted WAV is rejected and creates no player or take',async()=>{
   const app=setup(JSON.stringify(singleProject()));Object.defineProperty(app.$('audio-file'),'files',{value:[{size:60,arrayBuffer:async()=>new Uint8Array(60).buffer}]});
