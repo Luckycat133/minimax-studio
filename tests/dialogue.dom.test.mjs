@@ -7,7 +7,8 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { webcrypto } from 'node:crypto';
-import { exportFiles, sampleProject } from '../js/dialogue-core.mjs';
+import { createProject, exportFiles, sampleProject } from '../js/dialogue-core.mjs';
+import { assignVoice, createProduction } from '../js/production-core.mjs';
 const { JSDOM } = createRequire(import.meta.url)('jsdom');
 const html = readFileSync(new URL('../dialogue.html', import.meta.url), 'utf8');
 const { IDBFactory } = createRequire(import.meta.url)('fake-indexeddb');
@@ -39,6 +40,51 @@ function setup(saved, options={}) {
   const state = () => productionState()?.project;
   return { dom, window, $, input, click, state, productionState, downloads };
 }
+const castNames = ['旁白', '旁\n白', '旁\r\n白', '旁\r白', '旁\\n白'];
+function castFixture(names = castNames) {
+  const rows = names.map((character, index) => ({ line_id: 'ROW_' + index, character, text: '离线台词' }));
+  return createProduction(createProject(rows));
+}
+test('DOM: cast identity labels distinguish real line breaks and literal escapes; cancel keeps the draft', t => {
+  const raw = JSON.stringify(castFixture()), app = setup(raw);
+  t.after(() => app.dom.window.close());
+  const labels = ['旁白', '旁\\n白', '旁\\r\\n白', '旁\\r白', '旁\\\\n白'];
+  const items = [...app.window.document.querySelectorAll('.role-item')];
+  assert.equal(items.length, labels.length);
+  items.forEach((item, i) => {
+    item.click();
+    assert.equal(item.getAttribute('aria-label'), '配置 ' + labels[i] + ' 音色');
+    assert.equal(app.$('cast-character').value, labels[i]);
+    app.click('cast-cancel');
+    assert.equal(app.window.localStorage.getItem('minimax_studio_production_v2'), raw);
+  });
+});
+for (const [key, index] of [['LF', 1], ['CRLF', 2], ['CR', 3], ['literal', 4], ['ordinary', 0]]) {
+  test('DOM: cast identity changes only the chosen role: ' + key, t => {
+    const initial = castFixture(), app = setup(JSON.stringify(initial));
+    t.after(() => app.dom.window.close());
+    app.click('cast-btn');
+    app.click('cast-cancel');
+    app.window.document.querySelectorAll('.role-item')[index].click();
+    app.$('cast-voice').value = 'male-qn-jingying';
+    app.$('cast-speed').value = '1.35';
+    app.$('cast-pitch').value = '-2';
+    app.$('cast-form').requestSubmit();
+    assert.equal(app.$('cast-dialog').open, false);
+    assert.deepEqual(app.productionState(), assignVoice(initial, castNames[index], {
+      voice_id: 'male-qn-jingying', speed: 1.35, pitch: -2
+    }));
+  });
+}
+test('DOM: cast identity from the selected line works without a flattened sibling', t => {
+  const initial = castFixture(['旁\n白']), app = setup(JSON.stringify(initial));
+  t.after(() => app.dom.window.close());
+  app.click('cast-btn');
+  app.$('cast-voice').value = 'female-shaonv';
+  app.$('cast-form').requestSubmit();
+  assert.equal(app.$('cast-error').textContent, '');
+  assert.deepEqual(app.productionState(), assignVoice(initial, '旁\n白', { voice_id: 'female-shaonv' }));
+});
 test('DOM: shows 20 lines, 3 roles, no generated audio and locked provider', () => {
   const app = setup(); assert.equal(app.window.document.querySelectorAll('.line-row').length, 20);
   assert.equal(app.$('role-count').textContent, '3'); assert.equal(app.$('count-missing').textContent, '20');
@@ -55,6 +101,78 @@ test('DOM: dirty edit blocks export/preflight, canceled line switch keeps edit, 
   assert.equal(app.state().lines[0].revision, 2); assert.equal(app.$('count-missing').textContent, '20');
   const restored = setup(JSON.stringify(app.state())); assert.equal(restored.$('revision').textContent, 'v002'); assert.match(restored.$('check-count').textContent, /2 次预检/);
   app.dom.window.close(); restored.dom.window.close();
+});
+async function multilineDraft(separator) {
+  const { createProject, checkLine } = await import('../js/dialogue-core.mjs');
+  const { createProduction, assignVoice, VOICES } = await import('../js/production-core.mjs');
+  const project = createProject([
+    { line_id: 'LineA', character: '阿' + separator + '青', emotion: '平' + separator + '静',
+      text: '早' + separator + '上好', direction: '语速' + separator + '慢' },
+    { line_id: 'LineB', character: '阿青', text: '下句' }
+  ]);
+  let draft = createProduction(checkLine(project, 'LineA'));
+  for (const [index, role] of draft.cast.entries()) {
+    draft = assignVoice(draft, role.character, { voice_id: VOICES[index][0], speed: 1 + index / 10 });
+  }
+  return draft;
+}
+test('DOM: line editor preserves untouched fields, cast and history across reload', async () => {
+  for (const separator of ['\r\n', '\r', '\n']) {
+    const draft = await multilineDraft(separator);
+    const app = setup(JSON.stringify(draft));
+    try {
+      const { history, ...previous } = draft.project.lines[0];
+      app.input('emotion', '坚定');
+      app.click('save-btn');
+      const saved = app.productionState();
+      assert.deepEqual(saved.project.lines[0], { ...previous, emotion: '坚定', revision: 2, checks: 0, history: [previous] });
+      assert.deepEqual(saved.project.lines[1], draft.project.lines[1]);
+      assert.deepEqual(saved.cast, draft.cast);
+      const reopened = setup(JSON.stringify(saved));
+      try { assert.equal(reopened.$('voice-name').textContent, app.$('voice-name').textContent); }
+      finally { reopened.dom.window.close(); }
+    } finally { app.dom.window.close(); }
+  }
+});
+test('DOM: line editor resets the dirty baseline per selection and retains a reverted field', async () => {
+  const draft = await multilineDraft('\r\n');
+  const app = setup(JSON.stringify(draft));
+  try {
+    const row = id => app.window.document.querySelector('[data-line-id="' + id + '"]').click();
+    row('LineB'); row('LineA');
+    assert.equal(app.$('selected-id').textContent, 'LineA');
+    for (const field of ['character', 'text', 'emotion', 'direction']) {
+      const value = app.$(field).value;
+      app.input(field, '临时');
+      assert.equal(app.$('save-btn').disabled, false);
+      app.input(field, value);
+      assert.equal(app.$('save-btn').disabled, true);
+    }
+    assert.deepEqual(app.productionState(), draft);
+    app.input('direction', '慢些');
+    app.click('save-btn');
+    const line = app.state().lines[0];
+    assert.equal(line.direction, '慢些');
+    for (const field of ['character', 'text', 'emotion']) assert.equal(line[field], draft.project.lines[0][field]);
+    app.input('text', '新稿\n第二行');
+    app.click('save-btn');
+    assert.equal(app.state().lines[0].text, '新稿\n第二行');
+    assert.equal(app.state().lines[0].direction, '慢些');
+    assert.equal(app.state().lines[0].revision, 3);
+  } finally { app.dom.window.close(); }
+});
+test('DOM: line editor still applies an explicit character change without rewriting script or notes', async () => {
+  const draft = await multilineDraft('\r\n');
+  const app = setup(JSON.stringify(draft));
+  try {
+    app.input('character', '阿明');
+    app.click('save-btn');
+    const saved = app.productionState();
+    assert.equal(saved.project.lines[0].character, '阿明');
+    for (const key of ['text', 'emotion', 'direction']) assert.equal(saved.project.lines[0][key], draft.project.lines[0][key]);
+    assert.equal(saved.cast[0].character, '阿明');
+    assert.deepEqual(saved.cast[1], draft.cast[1]);
+  } finally { app.dom.window.close(); }
 });
 test('DOM: invalid/duplicate CSV never applies; Cancel and close keep original project', () => {
   const app = setup(); app.click('import-btn'); app.input('import-text', 'line_id,character,text\nDUP,甲,x\nDUP,乙,y'); app.click('preview-btn');

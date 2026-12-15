@@ -48,10 +48,24 @@ function renderList(states = getProductionLineStates(production, assets)) {
     $('line-list').append(button);
   }
 }
+const editorFields = ['character', 'text', 'emotion', 'direction'];
+const editorBaseline = {};
+function editorChanges() {
+  const changes = {};
+  for (const field of editorFields) {
+    const value = $(field).value;
+    if (value !== editorBaseline[field]) changes[field] = value;
+  }
+  return changes;
+}
 function renderEditor() {
   const line = selected(); dirty = false;
   $('selected-id').textContent = line.line_id; $('revision').textContent = `v${String(line.revision).padStart(3, '0')}`;
-  for (const field of ['character', 'text', 'emotion', 'direction']) $(field).value = line[field];
+  // Inputs drop line breaks and textareas normalize them. Keep untouched model values.
+  for (const field of editorFields) {
+    $(field).value = line[field];
+    editorBaseline[field] = $(field).value;
+  }
   $('char-count').textContent = `${line.text.length} / 2000`;
   $('edit-status').textContent = '当前版本未修改'; $('save-btn').disabled = true;
   const cast = production.cast.find(item => item.character === line.character);
@@ -86,9 +100,10 @@ function renderSummary(states) {
   const roles = summarizeCastRoles(project, production.cast);
   $('role-count').textContent = roles.length; $('role-list').replaceChildren();
   for (const role of roles) {
-    const item = node('div', 'role-item'), label = node('div', '', role.character);
+    const name = castLabel(role.character);
+    const item = node('div', 'role-item'), label = node('div', '', name);
     label.append(node('small', '', role.voiceLabel));
-    item.tabIndex = 0; item.setAttribute('role', 'button'); item.setAttribute('aria-label', `配置 ${role.character} 音色`);
+    item.tabIndex = 0; item.setAttribute('role', 'button'); item.setAttribute('aria-label', `配置 ${name} 音色`);
     item.addEventListener('click', () => openCast(role.character));
     item.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openCast(role.character); } });
     item.append(node('span', 'role-avatar', role.avatar), label, node('span', 'role-lines', `${role.count} 条`));
@@ -104,13 +119,13 @@ function render() { renderOverview(); renderEditor(); }
 function changeProject(next) { production = next.schema_version === 2 ? next : syncProject(production, next); project = production.project; pruneAssets(); if (!selected()) selectedId = project.lines[0].line_id; persist(); render(); restoreAssets(); }
 function action(callback) { try { const result = callback(); if (result?.catch) result.catch(error => notify(error.message, true)); } catch (error) { notify(error.message, true); } }
 $('line-form').addEventListener('input', () => {
-  dirty = ['character', 'text', 'emotion', 'direction'].some(field => $(field).value !== selected()[field]);
+  dirty = Object.keys(editorChanges()).length > 0;
   $('save-btn').disabled = !dirty; $('char-count').textContent = `${$('text').value.length} / 2000`;
   $('edit-status').textContent = dirty ? '尚未保存 · 仅此条将新增版本' : '当前版本未修改';
 });
 $('line-form').addEventListener('submit', event => { event.preventDefault(); action(() => {
   const previousRevision = selected().revision;
-  changeProject(editLine(project, selectedId, Object.fromEntries(['character', 'text', 'emotion', 'direction'].map(field => [field, $(field).value]))));
+  changeProject(editLine(project, selectedId, editorChanges()));
   notify(unpersisted ? '版本已更新，但未保存到浏览器；请立即另存项目 JSON' : selected().revision === previousRevision ? '内容未变化，未创建重复版本' : `已保存 ${selectedId} 的 v${selected().revision}，其余台词未变。旧版本已保留。`);
 }); });
 $('check-btn').addEventListener('click', () => action(() => {
@@ -304,16 +319,26 @@ $('audio-file').addEventListener('change', () => action(async () => {
   const id = selectedId, requestFingerprint = fingerprint(production, id), revision = selected().revision;
   pendingAudio = true; try { if (file.size > 20 * 1024 * 1024) throw new Error('单个 WAV 最大 20 MiB'); await addAudio(id, new Uint8Array(await file.arrayBuffer()), { source: 'import', fingerprint: requestFingerprint, revision }); } finally { pendingAudio = false; }
 }));
+function castLabel(character) {
+  // Single-line inputs strip CR/LF. Escape them and literal backslashes for display only.
+  return character.replaceAll('\\', '\\\\').replaceAll('\r', '\\r').replaceAll('\n', '\\n');
+}
 function openCast(character) {
   if (!confirmDiscard()) return; renderEditor(); const cast = production.cast.find(item => item.character === character); if (!cast) return;
-  $('cast-character').value = character; $('cast-voice').value = cast.voice_id; $('cast-model').value = cast.model; $('cast-speed').value = cast.speed; $('cast-pitch').value = cast.pitch; $('cast-emotion').value = cast.emotion; $('cast-pronunciation').value = cast.pronunciation.join('\n'); $('cast-error').textContent = ''; $('cast-dialog').showModal();
+  $('cast-character').value = castLabel(character);
+  $('cast-form').onsubmit = event => confirmCast(event, character);
+  $('cast-voice').value = cast.voice_id; $('cast-model').value = cast.model; $('cast-speed').value = cast.speed; $('cast-pitch').value = cast.pitch; $('cast-emotion').value = cast.emotion; $('cast-pronunciation').value = cast.pronunciation.join('\n'); $('cast-error').textContent = ''; $('cast-dialog').showModal();
 }
 $('cast-btn').addEventListener('click', () => openCast(selected().character));
 for (const id of ['cast-close', 'cast-cancel']) $(id).addEventListener('click', () => $('cast-dialog').close());
-$('cast-form').addEventListener('submit', event => { event.preventDefault(); try {
-  const next = assignVoice(production, $('cast-character').value, { voice_id: $('cast-voice').value, model: $('cast-model').value, speed: Number($('cast-speed').value), pitch: Number($('cast-pitch').value), emotion: $('cast-emotion').value, pronunciation: $('cast-pronunciation').value.split('\n').map(value => value.trim()).filter(Boolean) });
-  changeProject(next); $('cast-dialog').close(); notify('角色配置已保存；只有设置匹配的录音才能通过最终审核');
-} catch (error) { $('cast-error').textContent = error.message; } });
+function confirmCast(event, character) {
+  event.preventDefault();
+  if (!$('cast-dialog').open) return;
+  try {
+    const next = assignVoice(production, character, { voice_id: $('cast-voice').value, model: $('cast-model').value, speed: Number($('cast-speed').value), pitch: Number($('cast-pitch').value), emotion: $('cast-emotion').value, pronunciation: $('cast-pronunciation').value.split('\n').map(value => value.trim()).filter(Boolean) });
+    changeProject(next); $('cast-dialog').close(); notify('角色配置已保存；只有设置匹配的录音才能通过最终审核');
+  } catch (error) { $('cast-error').textContent = error.message; }
+}
 const operationId = () => `op_${Date.now()}_${crypto.randomUUID().replaceAll('-', '')}`;
 function queuedItem(line, current = fingerprint(production, line.line_id)) {
   return { line_id: line.line_id, revision: line.revision, fingerprint: current, operation_id: operationId(), session_id: service.session_id ?? null };
