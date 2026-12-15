@@ -15,7 +15,8 @@ const initialDraft = loadProductionDraft(browserStorage());
 let production = initialDraft.production;
 let project = production.project;
 let selectedId = project.lines[0].line_id, pendingImport = null, pendingArchiveAssets = null, dirty = false;
-let storageWarning = initialDraft.storageWarning;
+const { storageWarning, draftStorageBlocked } = initialDraft;
+const draftIsolationNote = '浏览器原草稿未覆盖。当前项目仅留在本页，请另存项目 JSON 或工作包。';
 let unpersisted = false, unpersistedQueue = false, storedSnapshot = initialDraft.storedSnapshot;
 let storedQueueSnapshot = null, queueStorageBlocked = '';
 let fileReadSequence = 0;
@@ -24,7 +25,7 @@ const selected = () => project.lines.find(line => line.line_id === selectedId);
 const node = (tag, className, text) => { const el = document.createElement(tag); if (className) el.className = className; if (text !== undefined) el.textContent = text; return el; };
 function notify(message, error = false) { $('notice').textContent = message; $('notice').classList.toggle('error', error); }
 function persist() {
-  const saved = saveProductionDraft(browserStorage(), production, storedSnapshot);
+  const saved = saveProductionDraft(browserStorage(), production, storedSnapshot, draftStorageBlocked);
   unpersisted = !saved.ok;
   storedSnapshot = saved.storedSnapshot;
   $('storage-status').textContent = saved.statusMessage;
@@ -130,7 +131,8 @@ $('line-form').addEventListener('submit', event => { event.preventDefault(); act
 }); });
 $('check-btn').addEventListener('click', () => action(() => {
   if (dirty) return notify('请先保存修改，再预检当前版本', true);
-  changeProject(checkLine(project, selectedId)); notify(`${selectedId} 预检完成；未发送 API 请求，现有录音保持不变。`);
+  changeProject(checkLine(project, selectedId));
+  notify(draftStorageBlocked ? `${selectedId} 预检完成。${draftIsolationNote}` : `${selectedId} 预检完成；未发送 API 请求，现有录音保持不变。`, draftStorageBlocked);
 }));
 $('search').addEventListener('input', () => renderList()); $('filter').addEventListener('change', () => renderList());
 function download(bytes, filename, mime) {
@@ -175,6 +177,7 @@ $('import-file').addEventListener('change', async () => {
       if (sequence !== fileReadSequence || !$('import-dialog').open) return;
       pendingImport = { next: restored.state, isProject: true }; pendingArchiveAssets = restored.assets; $('import-text').value = '';
       $('import-preview').append(node('p', '', `工作包将替换当前项目：${restored.state.project.title}，${restored.state.project.lines.length} 条台词，恢复 ${restored.assets.size} 个已校验音频文件。`));
+      if (draftStorageBlocked) $('import-preview').append(node('p', '', draftIsolationNote));
       $('apply-import').disabled = false;
     } catch (error) { if (sequence === fileReadSequence) $('import-error').textContent = error.message; }
     return;
@@ -198,6 +201,7 @@ function previewImport() {
   try {
     const preview = previewDialogueImport(originalFileText?.raw ?? displayed, production, project);
     $('import-preview').append(node('p', '', preview.message), node('p', '', 'JSON 只带录音元数据；当前浏览器里找不到的音频仍标缺失。不会导入 API Key 或远程音频链接。'));
+    if (draftStorageBlocked) $('import-preview').append(node('p', '', draftIsolationNote));
     pendingImport = preview; $('apply-import').disabled = false;
   } catch (error) { $('import-error').textContent = error.message; }
 }
@@ -214,14 +218,19 @@ $('apply-import').addEventListener('click', () => action(async () => {
   queue.cancelPending(); $('import-dialog').close();
   if (importedAssets) { pendingAudio = true; try { for (const [id, bytes] of importedAssets) { try { await audioStore.put(id, bytes); unpersistedAssets.delete(id); } catch { /* Remains available in memory; exit guard stays active. */ } } } finally { pendingAudio = false; unsavedAudio = unpersistedAssets.size > 0; } }
   await restoreAssets();
-  notify(unpersisted || unsavedAudio ? '项目已载入，但部分数据未可靠保存；请立即备份工作包' : '项目已恢复；请核对当前音频与审核状态。');
+  if (draftStorageBlocked) notify(`项目已导入本页。${draftIsolationNote}`, true);
+  else notify(unpersisted || unsavedAudio ? '项目已载入，但部分数据未可靠保存；请立即备份工作包' : '项目已恢复；请核对当前音频与审核状态。');
 }));
 $('sample-btn').addEventListener('click', () => {
   if (queue.running || pendingAudio) return notify('请等待当前音频操作结束再重置', true);
   if ((unsavedAudio || unpersisted) && !window.confirm('当前项目有未可靠保存的内容。请先备份工作包；仍要重置吗？')) return;
-  if (window.confirm('重置为 20 条虚构示例会替换此浏览器的当前项目。请先另存需要的 JSON。继续重置？')) {
+  const prompt = draftStorageBlocked
+    ? '重置为 20 条虚构示例只替换本页项目，不会覆盖浏览器原草稿。继续重置？'
+    : '重置为 20 条虚构示例会替换此浏览器的当前项目。请先另存需要的 JSON。继续重置？';
+  if (window.confirm(prompt)) {
     selectedId = sampleProject().lines[0].line_id; changeProject(createProduction(sampleProject())); projectEpoch++;
-    queue.cancelPending(); notify('已重置为 20 条原创虚构台词；未生成音频');
+    queue.cancelPending();
+    notify(draftStorageBlocked ? `本页已重置，未生成音频。${draftIsolationNote}` : '已重置为 20 条原创虚构台词；未生成音频', draftStorageBlocked);
   }
 });
 window.addEventListener('beforeunload', event => { if (dirty || unpersisted || unpersistedQueue || unsavedAudio || pendingAudio || queue.running) { event.preventDefault(); event.returnValue = ''; } });
@@ -336,7 +345,12 @@ function confirmCast(event, character) {
   if (!$('cast-dialog').open) return;
   try {
     const next = assignVoice(production, character, { voice_id: $('cast-voice').value, model: $('cast-model').value, speed: Number($('cast-speed').value), pitch: Number($('cast-pitch').value), emotion: $('cast-emotion').value, pronunciation: $('cast-pronunciation').value.split('\n').map(value => value.trim()).filter(Boolean) });
-    changeProject(next); $('cast-dialog').close(); notify('角色配置已保存；只有设置匹配的录音才能通过最终审核');
+    changeProject(next); $('cast-dialog').close();
+    if (unpersisted) {
+      notify(draftStorageBlocked ? `本页角色配置已更新。${draftIsolationNote}` : '角色配置只在本页更新，未保存到浏览器；请另存项目 JSON 或工作包。', true);
+    } else {
+      notify('角色配置已保存；只有设置匹配的录音才能通过最终审核');
+    }
   } catch (error) { $('cast-error').textContent = error.message; }
 }
 const operationId = () => `op_${Date.now()}_${crypto.randomUUID().replaceAll('-', '')}`;

@@ -33,23 +33,33 @@ export function loadProductionDraft(storage) {
   let storedSnapshot = null;
   let restoredMessage = '';
   let storageWarning = '';
+  let draftStorageBlocked = false;
   try {
     const saved = storage.getItem(STORAGE_KEY);
     storedSnapshot = saved;
-    if (saved) {
-      production = parseProduction(saved);
+    if (saved !== null) {
+      try { production = parseProduction(saved); }
+      catch (error) { draftStorageBlocked = true; throw error; }
       restoredMessage = '已恢复此浏览器的项目草稿（未加密）· 建议另存 JSON 备份';
     } else {
       const old = storage.getItem(LEGACY_STORAGE_KEY);
       if (old) production = createProduction(parseProject(old));
     }
   } catch {
-    storageWarning = '浏览器草稿不可读取，已显示示例；原草稿未被覆盖。请先导出需要保留的内容。';
+    storageWarning = draftStorageBlocked
+      ? '浏览器原草稿不可读取，已显示示例。原草稿未被覆盖，本页项目仅保存在内存；请另存 JSON 或工作包。'
+      : '浏览器草稿不可读取，已显示示例；原草稿未被覆盖。请先导出需要保留的内容。';
   }
-  return { production, storedSnapshot, restoredMessage, storageWarning };
+  return { production, storedSnapshot, restoredMessage, storageWarning, draftStorageBlocked };
 }
 
-export function saveProductionDraft(storage, production, storedSnapshot) {
+export function saveProductionDraft(storage, production, storedSnapshot, draftStorageBlocked = false) {
+  // Matching the unreadable bytes is not permission to replace them with the fallback example.
+  if (draftStorageBlocked) return {
+    ok: false,
+    storedSnapshot,
+    statusMessage: '浏览器原草稿不可读取，未覆盖。当前修改仅留在本页，请另存项目 JSON 或工作包。'
+  };
   try {
     if (storage.getItem(STORAGE_KEY) !== storedSnapshot) {
       return {

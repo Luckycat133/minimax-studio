@@ -7,8 +7,8 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { webcrypto } from 'node:crypto';
-import { createProject, exportFiles, sampleProject } from '../js/dialogue-core.mjs';
-import { assignVoice, createProduction } from '../js/production-core.mjs';
+import { createProject, exportFiles, sampleProject, zipFiles } from '../js/dialogue-core.mjs';
+import { assignVoice, buildProductionExport, createProduction } from '../js/production-core.mjs';
 const { JSDOM } = createRequire(import.meta.url)('jsdom');
 const html = readFileSync(new URL('../dialogue.html', import.meta.url), 'utf8');
 const { IDBFactory } = createRequire(import.meta.url)('fake-indexeddb');
@@ -29,7 +29,7 @@ function setup(saved, options={}) {
   window.HTMLAnchorElement.prototype.click = function () { downloads.push({ filename: this.download, blob: blobs.at(-1) }); };
   window.fetch = options.fetch ?? (() => { throw new Error('Network is forbidden in these tests'); });
   if(options.service)window.document.body.dataset.localService='true';
-  if (saved) window.localStorage.setItem('minimax_studio_production_v2', saved);
+  if (typeof saved === 'string') window.localStorage.setItem('minimax_studio_production_v2', saved);
   if (options.queueRaw !== undefined) window.localStorage.setItem('minimax_dialogue_queue_v2', options.queueRaw);
   else if (options.queue) window.localStorage.setItem('minimax_dialogue_queue_v2', JSON.stringify(options.queue));
   window.eval(bundleScript);
@@ -310,9 +310,103 @@ test('DOM: hostile imported strings render as text, not executable HTML', async 
   const app = setup(); app.click('import-btn'); app.input('import-text', 'line_id,character,text\nXSS,甲,<img src=x onerror=alert(1)>'); app.click('preview-btn'); app.click('apply-import'); await tick();
   assert.equal(app.window.document.querySelectorAll('img').length, 0); assert.match(app.$('line-list').textContent, /<img/); app.dom.window.close();
 });
-test('DOM: corrupted stored draft is not overwritten on startup; storage failures stay visible', () => {
-  const app = setup('not-json'); assert.match(app.$('notice').textContent, /不可读取/);
-  assert.equal(app.window.localStorage.getItem('minimax_studio_production_v2'), 'not-json');
+test('DOM: unreadable drafts stay byte-identical through fallback work, import and reset', async t => {
+  const old = createProduction(createProject([{ line_id: 'OLD', character: '甲', text: '保留旧草稿原文' }], '旧草稿'));
+  const raw = JSON.stringify(old);
+  const incoming = createProduction(createProject([{ line_id: 'NEW', character: '乙', text: '新导入台词' }], '新导入项目'));
+  const cases = {
+    'unsupported schema': JSON.stringify({ ...old, schema_version: 3 }),
+    'truncated JSON': raw.slice(0, -1),
+    'incomplete v2 casting': JSON.stringify({ ...old, cast: [] }),
+    'explicit empty storage key': ''
+  };
+  for (const [label, saved] of Object.entries(cases)) {
+    await t.test(label, async () => {
+      const app = setup(saved);
+      const key = 'minimax_studio_production_v2';
+      const confirmMessages = [];
+      app.window.confirm = message => { confirmMessages.push(message); return true; };
+      try {
+        const unchanged = () => assert.equal(app.window.localStorage.getItem(key), saved);
+        unchanged();
+        assert.match(app.$('notice').textContent, /不可读取.*原草稿未被覆盖/);
+        app.click('check-btn');
+        unchanged();
+        assert.equal(confirmMessages.length, 0);
+        assert.match(app.$('notice').textContent, /预检完成.*原草稿未覆盖/);
+        assert.match(app.$('storage-status').textContent, /未覆盖.*仅留在本页/);
+        assert.doesNotMatch(app.$('storage-status').textContent, /已保存到此浏览器/);
+
+        app.input('text', '只在本页的台词');
+        app.click('save-btn');
+        unchanged();
+        assert.match(app.$('notice').textContent, /未保存到浏览器/);
+        app.click('project-btn');
+        const exported = JSON.parse(await app.downloads.at(-1).blob.text());
+        assert.equal(exported.project.lines[0].text, '只在本页的台词');
+
+        submitCast(app);
+        unchanged();
+        assert.doesNotMatch(app.$('notice').textContent, /角色配置已保存/);
+        assert.match(app.$('notice').textContent, /角色配置已更新.*原草稿未覆盖/);
+        const leave = new app.window.Event('beforeunload', { cancelable: true });
+        app.window.dispatchEvent(leave);
+        assert.equal(leave.defaultPrevented, true);
+
+        app.click('import-btn');
+        app.input('import-text', JSON.stringify(incoming));
+        app.click('preview-btn');
+        assert.match(app.$('import-preview').textContent, /原草稿未覆盖/);
+        app.click('apply-import');
+        await tick();
+        unchanged();
+        assert.equal(app.$('project-title').textContent, incoming.project.title);
+        assert.match(app.$('notice').textContent, /导入本页.*原草稿未覆盖/);
+
+        if (label === 'truncated JSON') {
+          const archive = await buildProductionExport(incoming, new Map(), { approvedOnly: false });
+          const zipFile = new Blob([zipFiles(archive.files)]);
+          Object.defineProperty(zipFile, 'name', { value: 'synthetic.zip' });
+          app.click('import-btn');
+          Object.defineProperty(app.$('import-file'), 'files', { value: [zipFile] });
+          app.$('import-file').dispatchEvent(new app.window.Event('change'));
+          await tick();
+          assert.match(app.$('import-preview').textContent, /工作包.*原草稿未覆盖/);
+          app.click('apply-import');
+          await tick();
+          unchanged();
+          assert.match(app.$('notice').textContent, /导入本页.*原草稿未覆盖/);
+        }
+
+        app.click('sample-btn');
+        unchanged();
+        assert.ok(confirmMessages.some(message => /只替换本页项目.*不会覆盖浏览器原草稿/.test(message)));
+        assert.match(app.$('notice').textContent, /本页已重置.*原草稿未覆盖/);
+        assert.equal(app.$('project-title').textContent, sampleProject().title);
+      } finally { app.dom.window.close(); }
+    });
+  }
+});
+
+test('DOM: role feedback does not claim browser storage after rejection', () => {
+  const original = JSON.stringify(createProduction(sampleProject()));
+  const key = 'minimax_studio_production_v2';
+  for (const failure of ['conflict', 'quota']) {
+    const app = setup(original);
+    try {
+      const before = failure === 'conflict' ? '更新来自另一标签页' : original;
+      if (failure === 'conflict') app.window.localStorage.setItem(key, before);
+      else app.window.Storage.prototype.setItem = () => { throw new Error('full'); };
+      submitCast(app);
+      assert.equal(app.window.localStorage.getItem(key), before);
+      assert.match(app.$('notice').textContent, /未保存到浏览器/);
+      assert.doesNotMatch(app.$('notice').textContent, /角色配置已保存/);
+    } finally { app.dom.window.close(); }
+  }
+});
+
+test('DOM: browser quota failure keeps the current project exportable', () => {
+  const app = setup();
   app.window.Storage.prototype.setItem = () => { throw new Error('full'); };
   app.click('check-btn'); assert.match(app.$('storage-status').textContent, /保存失败/);
   const event = new app.window.Event('beforeunload', { cancelable: true }); app.window.dispatchEvent(event); assert.equal(event.defaultPrevented, true);
