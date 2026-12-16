@@ -310,7 +310,7 @@ def validate_text(source, extension):
         json.loads(content)
     if extension == ".csv":
         has_values = False
-        for row in csv.reader(io.StringIO(content), strict=True):
+        for row in csv.reader(io.StringIO(content, newline=""), strict=True):
             has_values = has_values or any(cell.strip() for cell in row)
         return has_values
     if extension == ".srt":
