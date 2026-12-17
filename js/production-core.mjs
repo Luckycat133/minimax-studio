@@ -242,7 +242,10 @@ export async function restoreProductionArchive(bytes){
   if(!files['project.json'])fail('工作包缺少 project.json');
   const state=parseProduction(decoder.decode(files['project.json'])),assets=new Map();let total=0;
   for(const take of state.takes){
-    const data=files[`takes/${take.take_id}.wav`]??files[take.filename];if(!data)continue;
+    const history=files[`takes/${take.take_id}.wav`],delivery=files[take.filename];
+    const data=history??delivery;if(!data)continue;
+    // An approved delivery copy must match its archived take even if history is preferred.
+    if(history&&delivery&&(history.length!==delivery.length||history.some((byte,index)=>byte!==delivery[index])))fail('工作包音频校验失败：'+take.take_id);
     await verifyTakeAudio(take, data, '工作包音频校验失败：');
     if(!assets.has(take.asset_id)){total+=data.length;if(total>100*1024*1024)fail('工作包独立录音超过 100 MiB，请拆分项目');assets.set(take.asset_id,data);}
   }

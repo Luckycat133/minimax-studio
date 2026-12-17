@@ -185,3 +185,23 @@ test('queue batch dedup preserves recovery identity, order and retry of terminal
   queue.add([{line_id:'L1',fingerprint:'a'}]);
   assert.equal(queue.jobs.length,5);
 });
+
+test('archive recovery checks the approved delivery copy even when take history is present', async () => {
+  const result = await attachTake(one(), 'L1', testWav());
+  const assets = new Map([[result.take.asset_id, result.bytes]]);
+  const state = reviewTake(result.state, result.take.take_id, 'approved', assets);
+  const { files } = await buildProductionExport(state, assets);
+  const delivery = result.take.filename;
+  const history = `takes/${result.take.take_id}.wav`;
+  // An ordinary archive edit can replace a deliverable with a different recording.
+  // zipFiles recalculates CRC, so project-level content binding must detect it.
+  const replaced = { ...files, [delivery]: testWav(600) };
+  await assert.rejects(restoreProductionArchive(zipFiles(replaced)), /工作包音频校验失败/);
+
+  // A legacy recovery containing only the delivery copy remains readable.
+  const deliveryOnly = { ...files };
+  delete deliveryOnly[history];
+  const restored = await restoreProductionArchive(zipFiles(deliveryOnly));
+  assert.deepEqual(restored.assets.get(result.take.asset_id), result.bytes);
+  assert.equal(getLineState(restored.state, 'L1', restored.assets).status, 'approved');
+});
