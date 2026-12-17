@@ -98,7 +98,9 @@ export async function audioDigest(bytes) {
   return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(value=>value.toString(16).padStart(2,'0')).join('');
 }
 export async function attachTake(state, id, bytes, options={}) {
-  const info=validateWav(bytes), sha256=await audioDigest(bytes);
+  if (!(bytes instanceof Uint8Array) || bytes.length < 44 || bytes.length > MAX_AUDIO_BYTES) validateWav(bytes);
+  const snapshot=new Uint8Array(bytes);
+  const info=validateWav(snapshot), sha256=await audioDigest(snapshot);
   state=options.getState ? options.getState() : state;
   const line=state.project.lines.find(item=>item.line_id===id); if (!line) fail('台词不存在');
   if (state.takes.length>=1000) fail('项目已达 1000 个试音版本，请先导出备份');
@@ -108,7 +110,7 @@ export async function attachTake(state, id, bytes, options={}) {
   if (!Number.isInteger(revision)||revision<1||revision>100) fail('试音版本号无效');
   const take_id=`${validateId(id)}__r${String(revision).padStart(4,'0')}__t${String(number).padStart(4,'0')}`;
   const take={take_id,line_id:id,revision,fingerprint:options.fingerprint ?? fingerprint(state,id),source:options.source==='minimax'?'minimax':'import',asset_id:sha256,filename:`audio/${take_id}.wav`,byte_length:info.byte_length,duration_ms:info.duration_ms,sha256,review:'pending'};
-  return {state:sizeBound({...state,takes:[...state.takes,take]}),take,bytes:new Uint8Array(bytes)};
+  return {state:sizeBound({...state,takes:[...state.takes,take]}),take,bytes:snapshot};
 }
 function hasAsset(available,take){
   if(!available.has(take.asset_id))return false;

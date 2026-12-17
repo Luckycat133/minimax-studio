@@ -235,3 +235,16 @@ test('work package counts unique audio like restore, including repeated takes', 
   assets.set(extra.take.asset_id, extra.bytes);
   await assert.rejects(buildProductionExport(extra.state, assets, draft), /独立录音超过 100 MiB/);
 });
+
+test('take keeps hashed PCM when caller reuses its buffer', async () => {
+  const bytes = testWav();
+  const original = bytes.slice();
+  const pending = attachTake(one(), 'L1', bytes);
+  bytes[44] ^= 1;
+  const result = await pending;
+  assert.deepEqual(result.bytes, original);
+  const draft = await buildProductionExport(result.state, new Map([
+    [result.take.asset_id, result.bytes],
+  ]), { approvedOnly: false });
+  assert.deepEqual(draft.files['takes/' + result.take.take_id + '.wav'], original);
+});
