@@ -168,6 +168,7 @@ class WorksGalleryController {
     this.filterType = '';
     this.searchQuery = '';
     this.loadSeq = 0;
+    this.viewSeq = 0;
   }
 
   resetFilters() {
@@ -176,6 +177,8 @@ class WorksGalleryController {
   }
 
   close() {
+    this.loadSeq++;
+    this.viewSeq++;
     this.getWorksModal()?.classList.remove('open');
   }
 
@@ -183,21 +186,22 @@ class WorksGalleryController {
     if (!this.getUser() || (!this.isDirectMode() && !this.isLegacyMode())) return;
     const modal = this.getWorksModal();
     const doc = this.getDoc();
+    const seq = ++this.loadSeq;
+    this.viewSeq++;
     modal?.classList.add('open');
     const worksContent = doc.getElementById('works-content');
     if (this.isDirectMode()) {
       worksContent.innerHTML = '<div class="works-empty"><span class="works-empty-icon">📁</span><p>直接模式下作品管理功能不可用</p><p style="color:var(--text-muted);font-size:13px;margin-top:8px;">登录账号后可保存并管理历史作品</p></div>';
       return;
     }
-    const seq = ++this.loadSeq;
     worksContent.innerHTML = '<div class="loading-spinner"></div><p>加载中...</p>';
     try {
       const result = await this.getBackendApi().getWorks({ limit: 50 });
-      if (seq !== this.loadSeq) return;
+      if (seq !== this.loadSeq || !this.isLegacyMode()) return;
       this.allWorks = result.data.works;
       this.renderList();
     } catch (error) {
-      if (seq !== this.loadSeq) return;
+      if (seq !== this.loadSeq || !this.isLegacyMode()) return;
       worksContent.innerHTML = `<div class="error-message">${this.sanitizeHtml(error.message)}</div>`;
     }
   }
@@ -228,9 +232,18 @@ class WorksGalleryController {
 
   async viewWork(id) {
     if (!this.isLegacyMode()) return;
+    const seq = ++this.viewSeq;
+    const current = () => seq === this.viewSeq && this.isLegacyMode();
+    let work;
     try {
-      const work = (await this.getBackendApi().getWork(id)).data;
-      this.close();
+      work = (await this.getBackendApi().getWork(id)).data;
+    } catch (error) {
+      if (current()) this.onToast?.(error.message, 'error');
+      return;
+    }
+    if (!current()) return;
+    this.close();
+    try {
       if (!this.onSwitchModel(work.work_type)) return;
       if (work.result_url || work.result_data) this.onRenderStoredWork(work);
     } catch (error) {

@@ -107,3 +107,42 @@ test('empty fetches and refreshed works preserve controls and active filters', a
   assert.equal(document.querySelector('#works-type-filter').value, 'music');
   assert.equal(document.querySelector('#works-search').value, 'cloud');
 });
+
+test('gallery presents only the most recently selected work, regardless of fetch order', async t => {
+  const f = gallery(structuredClone(works));
+  t.after(f.close);
+  await f.app.showWorksModal();
+  const pending = new Map(), presented = [];
+  f.backend.getWork = id => new Promise(resolve => pending.set(id, resolve));
+  const controller = f.app._ensureGallery();
+  controller.onSwitchModel = () => true;
+  controller.onRenderStoredWork = value => presented.push(value.id);
+  const one = f.app.viewWork('1');
+  const two = f.app.viewWork('2');
+  pending.get('2')({data: { id:'2',work_type:'music',result_data:'second' }});
+  await two;
+  pending.get('1')({data: { id:'1',work_type:'image',result_data:'first' }});
+  await one;
+  assert.deepEqual(presented, ['2']);
+});
+
+test('closing and reopening gallery suppresses obsolete result and error, not a fresh view', async t => {
+  const f = gallery(structuredClone(works));
+  t.after(f.close);
+  await f.app.showWorksModal();
+  const pending = new Map(), presented = [];
+  f.backend.getWork = id => new Promise((resolve,reject) => pending.set(id, {resolve,reject}));
+  const controller = f.app._ensureGallery();
+  controller.onSwitchModel = () => true;
+  controller.onRenderStoredWork = value => presented.push(value.id);
+  const one = f.app.viewWork('1');
+  f.app.closeWorksModal();
+  await f.app.showWorksModal();
+  pending.get('1').reject(new Error('obsolete fetch'));
+  await one;
+  assert.deepEqual(f.notices, []);
+  const two = f.app.viewWork('2');
+  pending.get('2').resolve({data:{id:'2',work_type:'music',result_data:'current'}});
+  await two;
+  assert.deepEqual(presented,['2']);
+});
