@@ -28,7 +28,14 @@ function normalizeCast(value) {
   result.pronunciation = result.pronunciation.map(rule => rule.trim()).filter(Boolean);
   return result;
 }
-function sizeBound(state) { if (new TextEncoder().encode(JSON.stringify(state, null, 2)).length > MAX_INPUT_BYTES) fail('项目元数据已达 2 MiB，请导出备份并拆分项目'); return state; }
+export function serializeProductionProject(state) {
+  const json = JSON.stringify(state, null, 2);
+  const byteLength = new TextEncoder().encode(json).length;
+  if (byteLength > MAX_INPUT_BYTES) fail('项目元数据已达 2 MiB，请导出备份并拆分项目');
+  // A trailing newline is optional JSON whitespace; keep it only if the import limit allows it.
+  return byteLength === MAX_INPUT_BYTES ? json : json + '\n';
+}
+function sizeBound(state) { serializeProductionProject(state); return state; }
 export function createProduction(project = sampleProject()) {
   project = parseProject(JSON.stringify(project));
   return { schema_version:2, project, cast:[...new Set(project.lines.map(line => line.character))].map(freshCast), takes:[] };
@@ -200,7 +207,7 @@ export async function buildProductionExport(state,assets,options={}) {
     if (status==='approved') files[take.filename]=assets.get(take.asset_id);
     return {line_id:line.line_id,revision:line.revision,character:line.character,text:line.text,status,audio:status==='approved'?take.filename:null,take_id:status==='approved'?take.take_id:null,sha256:status==='approved'?take.sha256:null};
   }),takes:state.takes.map(take=>({...take,archive_audio:verified.has(take.asset_id)?`takes/${take.take_id}.wav`:null})),warnings:missing.length?['DRAFT_INCOMPLETE: unresolved current lines are not included as deliverable audio.']:[]};
-  files['project.json']=JSON.stringify(state,null,2)+'\n';files['manifest.json']=JSON.stringify(manifest,null,2)+'\n';files['dialogue.csv']=toCSV(state.project);
+  files['project.json']=serializeProductionProject(state);files['manifest.json']=JSON.stringify(manifest,null,2)+'\n';files['dialogue.csv']=toCSV(state.project);
   files['README.txt']=`MiniMax Studio · 配音制作包\n${state.project.title}\n${missing.length?'草稿：仍有 '+missing.length+' 条未通过当前版本审核。':'全部当前台词已有通过审核的音频。'}\naudio/ 仅包含通过审核且哈希校验一致的当前交付音频。\ntakes/ 保留已找到的全部原始试音版本，包括过期和退回版本，不应直接用作交付。\nmanifest.json 的 audio=null 表示不能交付。JSON 是元数据备份，不内嵌音频。\n若恢复项目，请同时保留 ZIP 中音频；可重新导入 WAV 形成新的待审核版本。\n来源 import 为手动导入，minimax 为服务返回；不会使用静音替代缺失音频。\n`;
   // Match zipFiles exactly: end record, both headers/names, and every payload.
   // Audio alone can fit its cap while duplicated metadata makes the ZIP unrestorable.

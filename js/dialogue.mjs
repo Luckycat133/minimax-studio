@@ -1,4 +1,4 @@
-import { createProduction, parseProduction, syncProject, assignVoice, fingerprint, buildSpeechRequest, attachTake, getLineState, getProductionLineStates, reviewTake, buildProductionExport, validateWav, audioDigest, restoreProductionArchive, VOICES, EMOTIONS } from './production-core.mjs';
+import { createProduction, parseProduction, serializeProductionProject, syncProject, assignVoice, fingerprint, buildSpeechRequest, attachTake, getLineState, getProductionLineStates, reviewTake, buildProductionExport, validateWav, audioDigest, restoreProductionArchive, VOICES, EMOTIONS } from './production-core.mjs';
 import { AudioStore } from './production-storage.mjs';
 import { ProductionQueue } from './production-queue.mjs';
 import { sampleProject, editLine, checkLine, zipFiles, MAX_INPUT_BYTES } from './dialogue-core.mjs';
@@ -151,7 +151,7 @@ $('export-btn').addEventListener('click', () => action(() => exportProduction(tr
 $('draft-export-btn').addEventListener('click', () => action(() => exportProduction(false)));
 $('project-btn').addEventListener('click', () => action(() => {
   if (!requireSaved()) return;
-  download(JSON.stringify(production, null, 2) + '\n', 'minimax-dialogue-project.json', 'application/json');
+  download(serializeProductionProject(production), 'minimax-dialogue-project.json', 'application/json');
   notify('已另存元数据 JSON；不包含音频。请用「备份工作包」保留录音。');
 }));
 // A textarea normalizes CR and CRLF even inside quoted CSV fields.
