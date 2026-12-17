@@ -9,6 +9,7 @@ export const MODELS = ['speech-2.8-turbo','speech-2.8-hd'];
 export const EMOTIONS = ['', 'happy','sad','angry','fearful','disgusted','surprised','calm','fluent'];
 export const MAX_AUDIO_BYTES = 20 * 1024 * 1024;
 export const MAX_ARCHIVE_BYTES = 130 * 1024 * 1024;
+const MAX_UNIQUE_AUDIO_BYTES = 100 * 1024 * 1024;
 const fail = message => { throw new Error(message); };
 const clone = value => JSON.parse(JSON.stringify(value));
 const freshCast = character => ({ character, voice_id:'', model:'speech-2.8-turbo', speed:1, pitch:0, emotion:'', pronunciation:[] });
@@ -190,6 +191,17 @@ async function verifyTakeAudio(take, bytes, errorPrefix, verifiedAssets) {
 
 export async function buildProductionExport(state,assets,options={}) {
   state=parseProduction(JSON.stringify(state));
+  assets = new Map(assets);
+  const seenAssets = new Set();
+  let uniqueBytes = 0;
+  for (const take of state.takes) {
+    if (!assets.has(take.asset_id) || seenAssets.has(take.asset_id)) continue;
+    const bytes = assets.get(take.asset_id);
+    if (!(bytes instanceof Uint8Array)) fail('音频缓存类型无效');
+    seenAssets.add(take.asset_id);
+    uniqueBytes += bytes.byteLength;
+    if (uniqueBytes > MAX_UNIQUE_AUDIO_BYTES) fail('工作包独立录音超过 100 MiB，请拆分项目');
+  }
   assets=new Map([...assets].map(([id,bytes])=>{if(!(bytes instanceof Uint8Array))fail('音频缓存类型无效');return[id,new Uint8Array(bytes)];}));
   const statuses = getProductionLineStates(state, assets);
   const missing=statuses.filter(item=>item.status!=='approved');
@@ -247,7 +259,7 @@ export async function restoreProductionArchive(bytes){
     // An approved delivery copy must match its archived take even if history is preferred.
     if(history&&delivery&&(history.length!==delivery.length||history.some((byte,index)=>byte!==delivery[index])))fail('工作包音频校验失败：'+take.take_id);
     await verifyTakeAudio(take, data, '工作包音频校验失败：');
-    if(!assets.has(take.asset_id)){total+=data.length;if(total>100*1024*1024)fail('工作包独立录音超过 100 MiB，请拆分项目');assets.set(take.asset_id,data);}
+    if(!assets.has(take.asset_id)){total+=data.length;if(total>MAX_UNIQUE_AUDIO_BYTES)fail('工作包独立录音超过 100 MiB，请拆分项目');assets.set(take.asset_id,data);}
   }
   return {state,assets};
 }

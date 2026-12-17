@@ -205,3 +205,33 @@ test('archive recovery checks the approved delivery copy even when take history 
   assert.deepEqual(restored.assets.get(result.take.asset_id), result.bytes);
   assert.equal(getLineState(restored.state, 'L1', restored.assets).status, 'approved');
 });
+
+test('work package counts unique audio like restore, including repeated takes', async () => {
+  const limit = 100 * 1024 * 1024;
+  function largeWav(length, tag) {
+    const bytes = new Uint8Array(length);
+    bytes.set(testWav().subarray(0, 44));
+    const view = new DataView(bytes.buffer);
+    view.setUint32(4, length - 8, true);
+    view.setUint32(40, length - 44, true);
+    view.setInt16(44, tag, true);
+    return bytes;
+  }
+  let state = one();
+  const assets = new Map();
+  for (let tag = 1; tag <= 5; tag++) {
+    const added = await attachTake(state, 'L1', largeWav(limit / 5, tag));
+    state = added.state;
+    assets.set(added.take.asset_id, added.bytes);
+  }
+  const duplicate = await attachTake(state, 'L1', assets.values().next().value);
+  const draft = { approvedOnly: false };
+  const valid = await buildProductionExport(duplicate.state, assets, draft);
+  const historyPaths = valid.manifest.takes.map(take => take.archive_audio);
+  assert.equal(historyPaths.length, 6);
+  assert.equal(new Set(historyPaths).size, 6);
+  assert.ok(historyPaths.every(path => valid.files[path] instanceof Uint8Array));
+  const extra = await attachTake(state, 'L1', testWav(123));
+  assets.set(extra.take.asset_id, extra.bytes);
+  await assert.rejects(buildProductionExport(extra.state, assets, draft), /独立录音超过 100 MiB/);
+});
