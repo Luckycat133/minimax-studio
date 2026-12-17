@@ -89,7 +89,14 @@ export function parseCSV(input) {
   input = input.replace(/^\uFEFF/, '');
   const rows = []; let row = [], field = '', quoted = false, closed = false;
   const pushField = () => { row.push(field); field = ''; closed = false; };
-  const pushRow = () => { pushField(); if (row.some(value => value.trim())) rows.push(row); row = []; };
+  const pushRow = () => {
+    // Delimiters and quoted fields mark a record even if every cell is empty.
+    // Ignore only physical blank lines; validate explicit records below.
+    const explicitRecord = row.length > 0 || closed;
+    pushField();
+    if (explicitRecord || row[0].trim()) rows.push(row);
+    row = [];
+  };
   for (let i = 0; i < input.length; i++) {
     const c = input[i];
     if (quoted) {
