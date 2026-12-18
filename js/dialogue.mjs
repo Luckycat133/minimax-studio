@@ -452,7 +452,22 @@ const queue = new ProductionQueue({ run: async (job, signal, checkCurrent) => {
 }, onChange: renderQueue });
 $('generate-line-btn').addEventListener('click', () => action(async () => { if (!requireSaved()) return; if (queue.running || pendingAudio) throw new Error('已有录音操作进行中，请等待它结束'); buildSpeechRequest(production, selectedId, operationId()); const item = queuedItem(selected()); queue.add([item]); const job = queue.jobs.find(job => job.line_id === item.line_id && job.fingerprint === item.fingerprint && job.status === 'queued'); if (job) await queue.start(job.job_id); }));
 $('queue-missing-btn').addEventListener('click', () => action(() => { if (!requireSaved()) return; queue.add(getProductionLineStates(production, assets).filter(item => item.status !== 'approved').map(item => queuedItem(item.line, item.fingerprint))); notify('未完成台词已排队；只有点击开始且本地服务获授权后才会生成'); }));
-$('queue-start-btn').addEventListener('click', () => action(async () => { if (!requireSaved()) return; if (pendingAudio) throw new Error('正在导入录音，请稍后开始队列'); await refreshService(); if (pendingAudio || queue.running) throw new Error('已有录音操作进行中，请稍后开始'); if (!service.enabled) throw new Error(service.reason); await queue.start(); }));
+$('queue-start-btn').addEventListener('click', () => action(async () => {
+  if (!requireSaved()) return;
+  if (pendingAudio) throw new Error('正在导入录音，请稍后开始队列');
+  // A start authorizes the waiting jobs shown at the time of the click.
+  // Status refresh is asynchronous: cancellation, requeueing or project import can replace them.
+  const owner = projectEpoch;
+  const waitingIds = () => queue.jobs.filter(job => job.status === 'queued').map(job => job.job_id).join(',');
+  const requestedJobs = waitingIds();
+  if (!requestedJobs) return;
+  await refreshService();
+  if (owner !== projectEpoch || requestedJobs !== waitingIds()) throw new Error('项目或等待队列已变化，请重新点击开始');
+  if (!requireSaved()) return;
+  if (pendingAudio || queue.running) throw new Error('已有录音操作进行中，请稍后开始');
+  if (!service.enabled) throw new Error(service.reason);
+  await queue.start();
+}));
 $('queue-pause-btn').addEventListener('click', () => queue.pause()); $('queue-cancel-btn').addEventListener('click', () => queue.cancelPending());
 async function refreshService(checkCurrent) {
   if (document.body.dataset.localService!=='true') return;

@@ -804,3 +804,50 @@ test('DOM v2: backing up during audio restoration cannot silently omit a saved W
   const archive = readStoredZip(new Uint8Array(await reopened.downloads[0].blob.arrayBuffer()));
   assert.deepEqual(archive[takePath], original);
 });
+
+for (const replacement of ['cancel and requeue', 'replace project']) {
+  test('DOM v2: delayed start cannot dispatch a new queue after ' + replacement, async t => {
+    let hold = false, release;
+    const dispatched = [];
+    const status = {ok:true, json:async()=>({enabled:true, session_id:'queue-start-test'})};
+    const app = setup(JSON.stringify(singleProject()), {service:true, fetch:async (url, options) => {
+      if (url === '/api/dialogue/status') {
+        if (hold) return new Promise(resolve => { release = resolve; });
+        return status;
+      }
+      assert.equal(url, '/api/dialogue/generate');
+      dispatched.push(JSON.parse(options.body));
+      return {ok:false, status:400, json:async()=>({error:{message:'offline fixture'}})};
+    }});
+    t.after(() => app.dom.window.close());
+    await tick(); submitCast(app);
+    app.click('queue-missing-btn');
+    assert.equal(app.$('queue-start-btn').disabled, false);
+    const pending = () => JSON.parse(app.window.localStorage.getItem('minimax_dialogue_queue_v2')).filter(job=>job.status==='queued');
+    const [original] = pending();
+
+    hold = true;
+    app.click('queue-start-btn');
+    await until(() => typeof release === 'function');
+    if (replacement === 'replace project') {
+      app.click('import-btn');
+      const other = singleProject();
+      other.title = '另一份项目'; other.lines[0].text = '另一份项目的全新台词';
+      app.input('import-text', JSON.stringify(other));
+      app.click('preview-btn'); app.click('apply-import');
+      await until(() => app.state()?.title === other.title);
+      submitCast(app);
+    } else app.click('queue-cancel-btn');
+    app.click('queue-missing-btn');
+    const [newJob] = pending();
+    assert.ok(newJob && newJob.operation_id !== original.operation_id);
+    hold = false; release(status);
+    await until(() => dispatched.length > 0 || app.$('notice').textContent.includes('请重新点击开始'));
+    assert.equal(dispatched.length, 0, 'The earlier start did not authorize the new queue');
+    assert.equal(pending()[0].operation_id, newJob.operation_id);
+
+    app.click('queue-start-btn');
+    await until(() => dispatched.length === 1);
+    assert.equal(dispatched[0].operation_id, newJob.operation_id);
+  });
+}
