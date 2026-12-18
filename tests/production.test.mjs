@@ -248,3 +248,35 @@ test('take keeps hashed PCM when caller reuses its buffer', async () => {
   ]), { approvedOnly: false });
   assert.deepEqual(draft.files['takes/' + result.take.take_id + '.wav'], original);
 });
+
+test('review cannot make a previously restorable draft too large to reopen', async () => {
+  const first = await attachTake(one(), 'L1', testWav());
+  const audio = new Map([[first.take.asset_id, first.bytes]]);
+  const rows = [first.state.project.lines[0], ...Array.from({length: 330}, (_,i) =>
+    ({line_id:'Extra'+i,character:'甲',text:'台'.repeat(2000),direction:''}))];
+  const stage = () => syncProject(first.state, createProject(rows));
+  const bytes = state => new TextEncoder().encode(JSON.stringify(state,null,2)).length;
+  let left = MAX_INPUT_BYTES - bytes(stage());
+  assert.ok(left > 1 && left <= 500 * (rows.length-1));
+  for (const row of rows.slice(1)) {
+    row.direction = 'x'.repeat(Math.min(left,500));
+    left -= row.direction.length;
+    if (!left) break;
+  }
+  const exact = stage();
+  assert.equal(bytes(exact), MAX_INPUT_BYTES);
+  // This is not a corrupt input: it is a valid, reopenable production draft.
+  assert.equal(parseProduction(serializeProductionProject(exact)).takes[0].review, 'pending');
+  for (const decision of ['approved','rejected']) {
+    assert.throws(() => reviewTake(exact, first.take.take_id, decision, audio), /2 MiB/);
+    assert.equal(exact.takes[0].review,'pending');
+  }
+  // One byte of room is enough for either transition, and its result round-trips.
+  const padded = rows.find(row=>row.direction?.startsWith('x'));
+  padded.direction = padded.direction.slice(1);
+  const fits = stage();
+  for (const decision of ['approved','rejected']) {
+    const reviewed = reviewTake(fits,first.take.take_id,decision,audio);
+    assert.equal(parseProduction(JSON.stringify(reviewed)).takes[0].review,decision);
+  }
+});

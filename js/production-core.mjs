@@ -162,7 +162,16 @@ export function reviewTake(state,take_id,decision,available=new Set()) {
   if (!['approved','rejected','pending'].includes(decision)) fail('审核状态无效');
   const selected=state.takes.find(take=>take.take_id===take_id); if (!selected) fail('试音版本不存在');
   if (decision==='approved'&&(!hasAsset(available,selected)||selected.fingerprint!==fingerprint(state,selected.line_id))) fail('音频缺失或与当前台词/配音设置不匹配，不能通过审核');
-  return {...state,takes:state.takes.map(take=>take.take_id===take_id?{...take,review:decision}:decision==='approved'&&take.line_id===selected.line_id&&take.fingerprint===selected.fingerprint&&take.review==='approved'?{...take,review:'pending'}:take)};
+  const takes = state.takes.map(take => {
+    if (take.take_id === take_id) return {...take, review:decision};
+    if (decision === 'approved' && take.line_id === selected.line_id &&
+        take.fingerprint === selected.fingerprint && take.review === 'approved') {
+      return {...take, review:'pending'};
+    }
+    return take;
+  });
+  // Validate the whole transition (including a possible demotion) before autosave.
+  return sizeBound({...state, takes});
 }
 export function parseProduction(input) {
   if (typeof input!=='string'||new TextEncoder().encode(input).length>MAX_INPUT_BYTES) fail('项目 JSON 最大 2 MiB');
