@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { webcrypto } from 'node:crypto';
 import { createProject, exportFiles, sampleProject, zipFiles } from '../js/dialogue-core.mjs';
-import { assignVoice, buildProductionExport, createProduction } from '../js/production-core.mjs';
+import { assignVoice, buildProductionExport, createProduction, readStoredZip } from '../js/production-core.mjs';
 const { JSDOM } = createRequire(import.meta.url)('jsdom');
 const html = readFileSync(new URL('../dialogue.html', import.meta.url), 'utf8');
 const { IDBFactory } = createRequire(import.meta.url)('fake-indexeddb');
@@ -767,4 +767,40 @@ test('DOM v2: restored audio counts against an import still hashing', async t =>
   await until(() => app.$('notice').textContent.includes('100 MiB') || app.productionState().takes.length === 2);
   assert.match(app.$('notice').textContent, /100 MiB/);
   assert.deepEqual(app.productionState().takes, saved.takes);
+});
+
+test('DOM v2: backing up during audio restoration cannot silently omit a saved WAV', async t => {
+  const idb = new IDBFactory(), original = fixtureWav();
+  const first = setup(JSON.stringify(singleProject()), { indexedDB: idb });
+  t.after(() => first.dom.window.close());
+  await importWav(first, original);
+  const saved = first.productionState();
+  const takePath = `takes/${saved.takes[0].take_id}.wav`;
+
+  let release, validating = false;
+  const gate = new Promise(resolve => { release = resolve; });
+  const crypto = { subtle: { async digest(algorithm, bytes) {
+    validating = true;
+    await gate;
+    return webcrypto.subtle.digest(algorithm, bytes);
+  } } };
+  const reopened = setup(JSON.stringify(saved), { indexedDB: idb, crypto });
+  t.after(() => { release(); reopened.dom.window.close(); });
+  await until(() => validating);
+  reopened.click('draft-export-btn');
+  await tick();
+  const premature = reopened.downloads[0];
+  if (premature) {
+    const files = readStoredZip(new Uint8Array(await premature.blob.arrayBuffer()));
+    assert.ok(files[takePath], 'earlier backup silently omits the WAV already stored in IndexedDB');
+  }
+  assert.equal(reopened.downloads.length, 0);
+  assert.match(reopened.$('notice').textContent, /正在恢复浏览器录音/);
+
+  release();
+  await until(() => reopened.$('take-list').querySelector('audio'));
+  reopened.click('draft-export-btn');
+  await until(() => reopened.downloads.length === 1);
+  const archive = readStoredZip(new Uint8Array(await reopened.downloads[0].blob.arrayBuffer()));
+  assert.deepEqual(archive[takePath], original);
 });

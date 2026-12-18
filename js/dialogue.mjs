@@ -7,7 +7,7 @@ import { QUEUE_JOB_LABELS, statusLabel, loadProductionDraft, saveProductionDraft
 const $ = id => document.getElementById(id);
 const browserStorage = () => { try { return window.localStorage; } catch { return null; } };
 const assets = new Map(), audioURLs = new Map(), audioStore = new AudioStore(), unpersistedAssets = new Set();
-let restoreEpoch = 0;
+let restoreEpoch = 0, restoringAudio = false;
 // Local to this page. Editing a line or merging CSV keeps the same project.
 let projectEpoch = 0;
 let unsavedAudio = false, pendingAudio = false, service = { enabled: false, reason: '未连接本地生成服务' };
@@ -143,6 +143,8 @@ function download(bytes, filename, mime) {
 function requireSaved() { if (dirty) { notify('请先保存或撤销当前台词修改，再导出', true); return false; } return true; }
 async function exportProduction(approvedOnly) {
   if (!requireSaved()) return;
+  // A partial cache during startup is not evidence that stored recordings are missing.
+  if (restoringAudio) return notify('正在恢复浏览器录音，请完成后再导出工作包', true);
   const result = await buildProductionExport(production, assets, { approvedOnly });
   download(zipFiles(result.files), approvedOnly ? 'minimax-dialogue-approved.zip' : 'minimax-dialogue-workspace.zip', 'application/zip');
   notify(approvedOnly ? `已导出「${result.manifest.project}」${result.manifest.summary.approved} 条审核成品，文件与清单一致` : `已备份项目与可用录音；仍有 ${result.manifest.summary.unresolved} 条未完成，不应作为完整成品交付`);
@@ -283,6 +285,7 @@ function pruneAssets() {
 }
 async function restoreAssets() {
   const epoch = ++restoreEpoch; let missing = 0, limited = false;
+  restoringAudio = true;
   for (const take of production.takes) {
     if (epoch !== restoreEpoch) return; if (assets.has(take.asset_id)) continue;
     try {
@@ -295,6 +298,7 @@ async function restoreAssets() {
     } catch { missing++; }
   }
   if (epoch !== restoreEpoch) return;
+  restoringAudio = false;
   $('audio-storage-status').textContent = missing ? `${missing} 个录音文件缺失或未通过验证${limited ? '；已达到 100 MiB 内存保护上限' : ''}` : '录音保存在本浏览器；请用工作包备份保留全部录音';
   renderOverview(); renderTakes(); renderDeliveryState();
 }
