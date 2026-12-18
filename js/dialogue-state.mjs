@@ -1,5 +1,5 @@
-import { parseCSV, parseProject, mergeRows, MAX_INPUT_BYTES } from './dialogue-core.mjs';
-import { createProduction, parseProduction, syncProject, VOICES } from './production-core.mjs';
+import { parseCSV, mergeRows, MAX_INPUT_BYTES } from './dialogue-core.mjs';
+import { createProduction, migrateLegacyProject, parseProduction, syncProject, VOICES } from './production-core.mjs';
 
 export const STORAGE_KEY = 'minimax_studio_production_v2';
 export const LEGACY_STORAGE_KEY = 'minimax_studio_offline_dialogue_v1';
@@ -42,7 +42,7 @@ export function loadProductionDraft(storage) {
       restoredMessage = '已恢复此浏览器的项目草稿（未加密）· 建议另存 JSON 备份';
     } else {
       const old = storage.getItem(LEGACY_STORAGE_KEY);
-      if (old !== null) production = createProduction(parseProject(old));
+      if (old !== null) production = migrateLegacyProject(old);
     }
   } catch {
     // A v2 save would shadow a recoverable v1 draft, even without changing its bytes.

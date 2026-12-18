@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { sampleProject } from '../js/dialogue-core.mjs';
+import { sampleProject, createProject, MAX_INPUT_BYTES } from '../js/dialogue-core.mjs';
 import { createProduction, assignVoice, getProductionLineStates } from '../js/production-core.mjs';
 import {
   STORAGE_KEY,
@@ -179,4 +179,28 @@ test('legacy draft corruption or an unreadable active slot isolates the fallback
   const fresh = loadProductionDraft(restoredStorage);
   assert.equal(fresh.draftStorageBlocked, false);
   assert.equal(saveProductionDraft(restoredStorage, fresh.production, fresh.storedSnapshot, fresh.draftStorageBlocked).ok, true);
+});
+
+test('legacy migration rejects an unexportable v2 before replacing or shadowing a draft', () => {
+  const rows = Array.from({length: 330}, (_, i) => ({
+    line_id: 'L' + i, character: '甲', text: '台'.repeat(2000), direction: ''
+  }));
+  const bytes = value => new TextEncoder().encode(value).length;
+  let free = MAX_INPUT_BYTES - bytes(JSON.stringify(createProject(rows), null, 2) + '\n');
+  for (const row of rows) {
+    const count = Math.min(free, 500);
+    row.direction = 'a'.repeat(count);
+    free -= count;
+  }
+  assert.equal(free, 0);
+  const old = JSON.stringify(createProject(rows), null, 2) + '\n';
+  assert.equal(bytes(old), MAX_INPUT_BYTES);
+  const current = createProduction();
+  assert.throws(() => previewDialogueImport(old, current, current.project), /2 MiB/);
+  const storage = memoryStorage({[LEGACY_STORAGE_KEY]: old});
+  const loaded = loadProductionDraft(storage);
+  assert.equal(loaded.draftStorageBlocked, true);
+  assert.equal(saveProductionDraft(storage, loaded.production, loaded.storedSnapshot, loaded.draftStorageBlocked).ok, false);
+  assert.equal(storage.getItem(STORAGE_KEY), null);
+  assert.equal(storage.getItem(LEGACY_STORAGE_KEY), old);
 });

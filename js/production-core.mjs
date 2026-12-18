@@ -41,6 +41,10 @@ export function createProduction(project = sampleProject()) {
   project = parseProject(JSON.stringify(project));
   return { schema_version:2, project, cast:[...new Set(project.lines.map(line => line.character))].map(freshCast), takes:[] };
 }
+export function migrateLegacyProject(input) {
+  // Nesting the script and adding the voice cast may push a valid v1 file over the v2 export limit.
+  return sizeBound(createProduction(parseProject(input)));
+}
 export function syncProject(state, project) {
   project = parseProject(JSON.stringify(project));
   const roles = [...new Set(project.lines.map(line => line.character))];
@@ -163,7 +167,7 @@ export function reviewTake(state,take_id,decision,available=new Set()) {
 export function parseProduction(input) {
   if (typeof input!=='string'||new TextEncoder().encode(input).length>MAX_INPUT_BYTES) fail('项目 JSON 最大 2 MiB');
   let data;try{data=JSON.parse(input);}catch{fail('项目 JSON 格式错误');}
-  if (data?.schema_version===1) return createProduction(parseProject(input));
+  if (data?.schema_version===1) return migrateLegacyProject(input);
   if (!data||data.schema_version!==2) fail('不支持的项目版本');
   let state=createProduction(data.project);
   if (!Array.isArray(data.cast) || data.cast.length !== state.cast.length) fail('角色配置不完整或重复');
