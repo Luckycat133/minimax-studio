@@ -672,7 +672,12 @@ test('DOM v2: conflicting or failed queue persistence blocks a new provider disp
   }
 });
 test('DOM v2: malformed stored queue is preserved and never authorizes a new request',async()=>{
-  for(const queueRaw of ['{"incomplete":', '{"operation_id":"keep-for-inspection"}', JSON.stringify([{job_id:9,line_id:'SC01_L001',revision:1,operation_id:'op-keep-for-inspection',status:'uncertain'}])]){
+  const invalidStates = [
+    '', '{"incomplete":', '{"operation_id":"keep-for-inspection"}',
+    JSON.stringify([{job_id:1,line_id:'SC01_L001',revision:1,fingerprint:'old',operation_id:'op-pending-review',status:'waiting_review'}]),
+    JSON.stringify([{job_id:9,line_id:'SC01_L001',revision:1,operation_id:'op-keep-for-inspection',status:'uncertain'}])
+  ];
+  for(const queueRaw of invalidStates){
     let posts=0;const app=setup(JSON.stringify(singleProject()),{queueRaw,service:true,fetch:async(url)=>{
       if(url==='/api/dialogue/status')return{ok:true,json:async()=>({enabled:true,session_id:'same-session'})};
       posts++;throw new Error('must not dispatch');
@@ -684,6 +689,30 @@ test('DOM v2: malformed stored queue is preserved and never authorizes a new req
       assert.equal(app.$('generate-line-btn').disabled,true);assert.equal(posts,0);
     }finally{app.dom.window.close();}
   }
+});
+test('DOM v2: an uncertain saved status still offers recovery, not a silent retry, without its redundant flag', async () => {
+  const operation = 'op_uncertain_reload';
+  const queue = [{job_id: 1, line_id: 'SC01_L001', revision: 1, fingerprint: 'old', operation_id: operation, status: 'uncertain'}];
+  const calls = [];
+  const app = setup(JSON.stringify(singleProject()), {queue, service: true, fetch: async (url, options = {}) => {
+    if (url === '/api/dialogue/status') return {ok: true, json: async () => ({enabled: true})};
+    calls.push([url, options.method ?? 'GET']);
+    return {ok: false, status: 404, json: async () => ({error: {message: 'no cached result'}})};
+  }});
+  try {
+    await tick();
+    const button = label => [...app.$('queue-list').querySelectorAll('button')].find(b => b.textContent === label);
+    assert.ok(button('恢复上次结果'));
+    let confirmed = 0;
+    app.window.confirm = () => { confirmed++; return false; };
+    button('另发新请求').click();
+    assert.equal(confirmed, 1);
+    assert.equal(JSON.parse(app.window.localStorage.getItem('minimax_dialogue_queue_v2')).length, 1);
+    assert.deepEqual(calls, []);
+    button('恢复上次结果').click();
+    await until(() => calls.length === 1);
+    assert.deepEqual(calls, [['/api/dialogue/result?operation_id=' + operation, 'GET']]);
+  } finally { app.dom.window.close(); }
 });
 test('DOM v2: mixed-validity queue keeps raw records while valid original recovery stays visible',async()=>{
   const queueRaw=JSON.stringify([

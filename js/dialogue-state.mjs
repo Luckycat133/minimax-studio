@@ -145,10 +145,11 @@ export function restoreQueueRecords(storage) {
 
   try {
     storedQueueSnapshot = storage.getItem(QUEUE_STORAGE_KEY);
-    const old = JSON.parse(storedQueueSnapshot || '[]');
+    const old = JSON.parse(storedQueueSnapshot ?? '[]');
     if (!Array.isArray(old)) throw new Error('Invalid queue');
     const valid = old.filter(job =>
       job &&
+      typeof job.status === 'string' && Object.hasOwn(QUEUE_JOB_LABELS, job.status) &&
       Number.isSafeInteger(job.job_id) &&
       job.job_id > 0 &&
       typeof job.line_id === 'string' &&
@@ -174,14 +175,12 @@ export function restoreQueueRecords(storage) {
         ? 'uncertain'
         : job.status === 'queued'
           ? 'cancelled'
-          : ['done', 'failed', 'uncertain', 'stale', 'cancelled'].includes(job.status)
-            ? job.status
-            : 'cancelled',
+          : job.status,
       error: job.status === 'running'
         ? '页面曾中断：上次请求结果不确定，不会自动重试'
         : String(job.error || '').slice(0, 300),
       recover_only: Boolean(job.recover_only),
-      uncertain: job.status === 'running' || Boolean(job.uncertain)
+      uncertain: job.status === 'running' || job.status === 'uncertain' || Boolean(job.uncertain)
     }));
     serial = jobs.reduce((max, job) => Math.max(max, job.job_id), 0);
     paused = jobs.length > 0;
