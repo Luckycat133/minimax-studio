@@ -214,6 +214,46 @@ for (const format of ['csv', 'json']) {
   }
 }
 
+test('DOM: large CSV preview stages changes without repeatedly encoding the whole project', async t => {
+  const rows = Array.from({ length: 180 }, (_, index) => ({
+    line_id: 'Scene_' + index, character: '旁白', text: '原'.repeat(80),
+    emotion: '保留情绪', direction: '保留备注'
+  }));
+  const incoming = 'line_id,character,text\n' + rows.map(
+    ({ line_id, character }) => [line_id, character, '新'.repeat(80)].join(',')).join('\n');
+  const initial = createProduction(createProject(rows));
+  const app = setup(JSON.stringify(initial));
+  t.after(() => app.dom.window.close());
+  let encodedBytes = 0;
+  app.window.TextEncoder = class extends TextEncoder {
+    encode(value) {
+      const bytes = super.encode(value);
+      encodedBytes += bytes.length;
+      return bytes;
+    }
+  };
+
+  app.click('import-btn');
+  app.input('import-text', incoming);
+  app.click('preview-btn');
+  assert.match(app.$('import-preview').textContent, /新增 0 条，更新 180 条/);
+  assert.equal(app.$('apply-import').disabled, false);
+  assert.deepEqual(app.productionState(), initial);
+  assert.ok(encodedBytes < 2 * 1024 * 1024, `preview encoded ${encodedBytes} bytes`);
+
+  app.click('apply-import');
+  const lines = app.state().lines;
+  assert.equal(lines.length, rows.length);
+  assert.deepEqual(lines.map(({ line_id }) => line_id), rows.map(({ line_id }) => line_id));
+  for (const line of lines) {
+    assert.equal(line.revision, 2);
+    assert.equal(line.history[0].text, '原'.repeat(80));
+    assert.equal(line.text, '新'.repeat(80));
+    assert.equal(line.emotion, '保留情绪');
+    assert.equal(line.direction, '保留备注');
+  }
+});
+
 test('DOM: CSV preview invalidates when edited; atomic merge changes only matching ID', async () => {
   const app = setup(); app.click('import-btn'); const csv = 'line_id,character,text\nSC01_L002,顾青,新台词';
   app.input('import-text', csv); app.click('preview-btn'); assert.match(app.$('import-preview').textContent, /更新 1 条/);
