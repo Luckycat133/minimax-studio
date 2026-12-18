@@ -303,9 +303,9 @@ function addAudio(...args) { const result = audioWrites.then(() => commitAudio(.
 async function commitAudio(id, bytes, options) {
   const checkCurrent = options?.checkCurrent;
   checkCurrent?.();
-  const uniqueBytes = [...assets.values()].reduce((sum, value) => sum + value.length, 0);
   const result = await attachTake(production, id, bytes, { ...options, getState: () => { checkCurrent?.(); return production; } });
   checkCurrent?.();
+  const uniqueBytes = [...assets.values()].reduce((sum, value) => sum + value.length, 0);
   if (!assets.has(result.take.asset_id) && uniqueBytes + bytes.length > 100 * 1024 * 1024) throw new Error('当前工作区音频已超过 100 MiB，请先导出并拆分项目');
   assets.set(result.take.asset_id, result.bytes);
   unpersistedAssets.add(result.take.asset_id); unsavedAudio = true; updateTakeState(result.state);

@@ -20,7 +20,7 @@ const tick=()=>new Promise(resolve=>setTimeout(resolve,25));
 function setup(saved, options={}) {
   const dom = new JSDOM(html, { url: 'https://offline.test/dialogue.html', runScripts: 'outside-only' });
   const { window } = dom;
-  window.TextEncoder = TextEncoder; window.TextDecoder=TextDecoder; window.indexedDB=options.indexedDB ?? new IDBFactory(); Object.defineProperty(window,'crypto',{value:webcrypto}); window.confirm = () => false;
+  window.TextEncoder = TextEncoder; window.TextDecoder=TextDecoder; window.indexedDB=options.indexedDB ?? new IDBFactory(); Object.defineProperty(window,'crypto',{value:options.crypto ?? webcrypto}); window.confirm = () => false;
   window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   window.HTMLDialogElement.prototype.close = function () { this.open = false; };
   const blobs = [], downloads = [];
@@ -32,7 +32,8 @@ function setup(saved, options={}) {
   if (typeof saved === 'string') window.localStorage.setItem('minimax_studio_production_v2', saved);
   if (options.queueRaw !== undefined) window.localStorage.setItem('minimax_dialogue_queue_v2', options.queueRaw);
   else if (options.queue) window.localStorage.setItem('minimax_dialogue_queue_v2', JSON.stringify(options.queue));
-  window.eval(bundleScript);
+  window.eval(options.audioLimit === undefined ? bundleScript
+    : bundleScript.replaceAll('> 100 * 1024 * 1024', '> ' + options.audioLimit));
   const $ = id => window.document.getElementById(id);
   const input = (id, value) => { $(id).value = value; $(id).dispatchEvent(new window.Event('input', { bubbles: true })); };
   const click = id => $(id).click();
@@ -731,4 +732,39 @@ test('DOM v2: asynchronously restored approved audio updates delivery labels wit
     assert.equal(restored.$('text').value,'尚未保存的改写，恢复录音不应清除此处');
     assert.equal(restored.$('save-btn').disabled,false);
   } finally { restored.dom.window.close(); }
+});
+
+test('DOM v2: restored audio counts against an import still hashing', async t => {
+  const idb = new IDBFactory(), original = fixtureWav();
+  const first = setup(JSON.stringify(singleProject()), { indexedDB: idb });
+  t.after(() => first.dom.window.close());
+  await importWav(first, original);
+  const saved = first.productionState(), incoming = original.slice();
+  incoming[44] ^= 1;
+  let allowOld, allowNew;
+  const oldGate = new Promise(resolve => { allowOld = resolve; });
+  const newGate = new Promise(resolve => { allowNew = resolve; });
+  let hashingNew = false;
+  const crypto = { subtle: { async digest(algorithm, bytes) {
+    if (bytes[44] === incoming[44]) {
+      hashingNew = true;
+      await newGate;
+    } else {
+      await oldGate;
+    }
+    return webcrypto.subtle.digest(algorithm, bytes);
+  } } };
+  const app = setup(JSON.stringify(saved), { indexedDB: idb, audioLimit: original.length, crypto });
+  t.after(() => { allowOld(); allowNew(); app.dom.window.close(); });
+  Object.defineProperty(app.$('audio-file'), 'files', {
+    value: [{ size: incoming.length, arrayBuffer: async () => incoming.buffer }],
+  });
+  app.$('audio-file').dispatchEvent(new app.window.Event('change'));
+  await until(() => hashingNew);
+  allowOld();
+  await until(() => app.$('take-list').querySelectorAll('audio').length === 1);
+  allowNew();
+  await until(() => app.$('notice').textContent.includes('100 MiB') || app.productionState().takes.length === 2);
+  assert.match(app.$('notice').textContent, /100 MiB/);
+  assert.deepEqual(app.productionState().takes, saved.takes);
 });
