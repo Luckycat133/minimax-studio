@@ -38,17 +38,16 @@ export function loadProductionDraft(storage) {
     const saved = storage.getItem(STORAGE_KEY);
     storedSnapshot = saved;
     if (saved !== null) {
-      try { production = parseProduction(saved); }
-      catch (error) { draftStorageBlocked = true; throw error; }
+      production = parseProduction(saved);
       restoredMessage = '已恢复此浏览器的项目草稿（未加密）· 建议另存 JSON 备份';
     } else {
       const old = storage.getItem(LEGACY_STORAGE_KEY);
-      if (old) production = createProduction(parseProject(old));
+      if (old !== null) production = createProduction(parseProject(old));
     }
   } catch {
-    storageWarning = draftStorageBlocked
-      ? '浏览器原草稿不可读取，已显示示例。原草稿未被覆盖，本页项目仅保存在内存；请另存 JSON 或工作包。'
-      : '浏览器草稿不可读取，已显示示例；原草稿未被覆盖。请先导出需要保留的内容。';
+    // A v2 save would shadow a recoverable v1 draft, even without changing its bytes.
+    draftStorageBlocked = true;
+    storageWarning = '浏览器原草稿不可读取，已显示示例。原草稿未被覆盖，本页项目仅保存在内存；请另存 JSON 或工作包。';
   }
   return { production, storedSnapshot, restoredMessage, storageWarning, draftStorageBlocked };
 }

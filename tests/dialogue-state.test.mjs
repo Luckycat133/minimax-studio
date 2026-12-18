@@ -139,3 +139,44 @@ test('dialogue-state: queue crash recovery, partial corruption lock, priority wi
   assert.equal(banner.badge, '受控生成');
   assert.match(banner.description, /2\/10 次请求，50\/1000 字符/);
 });
+
+test('transient legacy draft read failure must not let the example mask a recoverable project', () => {
+  const original = sampleProject();
+  original.title = '待恢复配音工程';
+  const legacy = JSON.stringify(original);
+  const store = memoryStorage({ [LEGACY_STORAGE_KEY]: legacy });
+  const get = store.getItem.bind(store);
+  let failOnce = true;
+  store.getItem = key => {
+    if (key === LEGACY_STORAGE_KEY && failOnce) {
+      failOnce = false;
+      throw new Error('temporarily unavailable');
+    }
+    return get(key);
+  };
+  const fallback = loadProductionDraft(store);
+  assert.notEqual(fallback.production.project.title, original.title);
+  const saved = saveProductionDraft(store, fallback.production, fallback.storedSnapshot, fallback.draftStorageBlocked);
+  assert.equal(saved.ok, false);
+  assert.equal(get(STORAGE_KEY), null);
+  assert.equal(get(LEGACY_STORAGE_KEY), legacy);
+  assert.equal(loadProductionDraft(store).production.project.title, original.title);
+});
+
+test('legacy draft corruption or an unreadable active slot isolates the fallback for this page', () => {
+  const store = memoryStorage({ [LEGACY_STORAGE_KEY]: '{broken' });
+  const damaged = loadProductionDraft(store);
+  assert.equal(damaged.draftStorageBlocked, true);
+  assert.equal(saveProductionDraft(store, damaged.production, damaged.storedSnapshot, damaged.draftStorageBlocked).ok, false);
+  assert.equal(store.getItem(STORAGE_KEY), null);
+  assert.equal(store.getItem(LEGACY_STORAGE_KEY), '{broken');
+  const restoredStorage = memoryStorage();
+  const get = restoredStorage.getItem;
+  restoredStorage.getItem = () => { throw new Error('cannot read'); };
+  const unknown = loadProductionDraft(restoredStorage);
+  restoredStorage.getItem = get;
+  assert.equal(saveProductionDraft(restoredStorage, unknown.production, unknown.storedSnapshot, unknown.draftStorageBlocked).ok, false);
+  const fresh = loadProductionDraft(restoredStorage);
+  assert.equal(fresh.draftStorageBlocked, false);
+  assert.equal(saveProductionDraft(restoredStorage, fresh.production, fresh.storedSnapshot, fresh.draftStorageBlocked).ok, true);
+});
