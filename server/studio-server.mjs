@@ -10,6 +10,7 @@ import {
   isLoopbackHostValid,
   isSameLoopbackOrigin,
   readBoundedJson,
+  hasDangerousKey,
   readSafeStaticFile,
   attachBadRequestHandler,
   listenLoopback,
@@ -79,7 +80,13 @@ export function createStudioServer({ now = Date.now, delayMs = 300, rootDir = RO
       if (path === '/api/studio/operations' && req.method === 'POST') {
         if (!validOrigin(req)) return fail(res, 403, 'Generation requires same-origin access.');
         const body = await readJSON(req);
-        const { id, modality, params } = body || {};
+        if (!body || typeof body !== 'object' || Array.isArray(body) || hasDangerousKey(body)) {
+          return fail(res, 400, 'Invalid operation ID, modality, or input.');
+        }
+        const { id, modality, params } = body;
+        if (params !== undefined && (!params || typeof params !== 'object' || Array.isArray(params) || hasDangerousKey(params))) {
+          return fail(res, 400, 'Invalid operation ID, modality, or input.');
+        }
         const key = typeof modality === 'string' && Object.hasOwn(inputField, modality) ? inputField[modality] : undefined;
         const value = key && params && !Array.isArray(params)
           ? (modality === 'lyrics' && params.mode === 'edit' ? params.lyrics || params[key] : params[key]) : undefined;
@@ -133,11 +140,16 @@ export function createStudioServer({ now = Date.now, delayMs = 300, rootDir = RO
     async start(port = 4174) {
       if (started) throw new Error('Invalid port or service already started.');
       started = true;
-      const boundPort = await listenLoopback(server, port);
-      canonical = `127.0.0.1:${boundPort}`;
-      return `http://${canonical}`;
+      try {
+        const boundPort = await listenLoopback(server, port);
+        canonical = `127.0.0.1:${boundPort}`;
+        return `http://${canonical}`;
+      } catch (error) {
+        started = false;
+        throw error;
+      }
     },
-    async close() { await closeLoopback(server); }
+    async close() { await closeLoopback(server, { closeIdle: true }); }
   };
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

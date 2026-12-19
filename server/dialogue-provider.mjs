@@ -1,5 +1,6 @@
 /** Guarded, process-local MiniMax adapter. Importing this module reads no credentials. */
 import { createHash, randomUUID } from 'node:crypto';
+import { hasDangerousKey } from './loopback-http.mjs';
 
 export const MINIMAX_ENDPOINT = 'https://api.minimax.cn/v1/t2a_v2';
 export const SUPPORTED_MODELS = Object.freeze(['speech-2.8-hd', 'speech-2.8-turbo']);
@@ -24,8 +25,10 @@ function outcome(error, operationId) {
   return freeze({ status: safe.status, body: { ...(operationId ? { operation_id: operationId } : {}), error: { code: safe.code, message: safe.message, uncertain: safe.uncertain } } });
 }
 
+const BLOCKED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 export function validateGenerationRequest(input) {
-  if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => !FIELDS.includes(key))) invalid('Expected the supported generation fields only.');
+  if (!input || typeof input !== 'object' || Array.isArray(input) || hasDangerousKey(input) || Object.getOwnPropertyNames(input).some(key => !FIELDS.includes(key))) invalid('Expected the supported generation fields only.');
   const { operation_id, text, voice_id, model = SUPPORTED_MODELS[0], speed = 1, pitch = 0, emotion = '', pronunciation = [] } = input;
   if (typeof operation_id !== 'string' || !OPERATION.test(operation_id)) invalid('operation_id must be 1–128 ASCII letters, digits, dots, colons, underscores or hyphens.');
   if (typeof text !== 'string' || !text.trim() || text.length > LIMITS.text || CONTROL.test(text)) invalid('text must contain 1–2000 characters without unsupported control characters.');

@@ -91,9 +91,14 @@ export function createDialogueServer({ rootDir = ROOT, provider = createDialogue
     async start({ port = 4173 } = {}) {
       if (started) throw new Error('Invalid port or service already started.');
       started = true;
-      const boundPort = await listenLoopback(server, port);
-      canonical = `127.0.0.1:${boundPort}`;
-      return { url: `http://${canonical}/dialogue.html`, origin: `http://${canonical}`, port: boundPort };
+      try {
+        const boundPort = await listenLoopback(server, port);
+        canonical = `127.0.0.1:${boundPort}`;
+        return { url: `http://${canonical}/dialogue.html`, origin: `http://${canonical}`, port: boundPort };
+      } catch (error) {
+        started = false;
+        throw error;
+      }
     },
     async close() {
       await closeLoopback(server, { closeIdle: true });

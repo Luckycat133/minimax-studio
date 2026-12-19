@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {get} from 'node:http';
+import {get, request as httpRequest} from 'node:http';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {runInNewContext} from 'node:vm';
@@ -338,3 +338,33 @@ for (const scenario of ['completed','cancelled','initial-audio-failure']) {
     }
   });
 }
+
+test('studio server recovers after failed start and rejects prototype-polluting body keys', async t => {
+  const server = createStudioServer();
+  await assert.rejects(() => server.start(-1));
+  let origin;
+  try { origin = await server.start(0); }
+  catch (error) { if (error.code === 'EPERM' || error.code === 'EACCES') { t.skip('Environment does not permit loopback listening.'); return; } throw error; }
+  t.after(() => server.close());
+  await assert.rejects(() => server.start(0));
+  const res = await fetch(origin + '/api/studio/operations', {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: id(99), modality: 'image', params: { prompt: 'x', constructor: 'bad' } })
+  });
+  assert.equal(res.status, 400);
+  const rawNested = await new Promise((resolve, reject) => {
+    const parsed = new URL(origin + '/api/studio/operations');
+    const payload = JSON.stringify({ id: id(100), modality: 'image', params: { prompt: 'ok', extra: { polluted: 1 } } }).replace('"polluted":1', '"__proto__":{"polluted":1}');
+    const req = httpRequest({
+      hostname: parsed.hostname,
+      port: parsed.port,
+      path: parsed.pathname,
+      method: 'POST',
+      headers: { Origin: origin, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }
+    }, r => { r.resume(); resolve(r.statusCode); });
+    req.on('error', reject);
+    req.end(payload);
+  });
+  assert.equal(rawNested, 400);
+});

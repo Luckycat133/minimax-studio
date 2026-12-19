@@ -38,12 +38,35 @@ export function isSameLoopbackOrigin(req, canonical, { checkSecFetchSite = true 
   return true;
 }
 
+export const DANGEROUS_KEYS = Object.freeze(['__proto__', 'constructor', 'prototype']);
+
+export function hasDangerousKey(value, seen = new WeakSet(), depth = 0) {
+  if (!value || typeof value !== 'object') return false;
+  if (depth > 32 || seen.has(value)) return true;
+  seen.add(value);
+  const keys = Object.getOwnPropertyNames(value);
+  for (const key of keys) {
+    if (DANGEROUS_KEYS.includes(key)) return true;
+    if (hasDangerousKey(value[key], seen, depth + 1)) return true;
+  }
+  return false;
+}
+
 export async function readBoundedJson(req, { maxBytes, onUnsupportedMedia, onTooLarge, onInvalidJson }) {
   if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type'] || '') || req.headers['content-encoding']) {
     throw onUnsupportedMedia();
   }
-  if (Number(req.headers['content-length']) > maxBytes) {
-    throw onTooLarge();
+  const hasTransferEncoding = req.headers['transfer-encoding'] !== undefined;
+  const contentLengthRaw = req.headers['content-length'];
+  let expectedLength = null;
+  if (contentLengthRaw !== undefined) {
+    if (hasTransferEncoding || !hasUniqueHeader(req, 'content-length')) throw onInvalidJson();
+    const trimmed = String(contentLengthRaw).trim();
+    if (!/^\d+$/.test(trimmed)) throw onInvalidJson();
+    const length = Number(trimmed);
+    if (!Number.isSafeInteger(length)) throw onTooLarge();
+    if (length > maxBytes) throw onTooLarge();
+    expectedLength = length;
   }
   const parts = [];
   let size = 0;
@@ -58,6 +81,7 @@ export async function readBoundedJson(req, { maxBytes, onUnsupportedMedia, onToo
     parts.push(part);
   }
   if (oversized) throw onTooLarge();
+  if (expectedLength !== null && size !== expectedLength) throw onInvalidJson();
   try {
     return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(parts, size)));
   } catch {
@@ -73,6 +97,8 @@ export function staticMimeType(relative) {
 
 export async function readSafeStaticFile(rootDir, relative, { maxBytes = Infinity, rethrowUnexpected = false } = {}) {
   try {
+    const segments = String(relative).split('/');
+    if (!segments.length || segments.some(seg => !seg || seg === '.' || seg === '..')) return null;
     const base = await realpath(rootDir);
     const candidate = join(base, relative);
     const resolved = await realpath(candidate);
@@ -90,6 +116,7 @@ export async function readSafeStaticFile(rootDir, relative, { maxBytes = Infinit
 
 export function attachBadRequestHandler(server) {
   server.on('clientError', (_error, socket) => {
+    if (!socket || socket.destroyed) return;
     socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
   });
 }
