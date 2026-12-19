@@ -14,10 +14,14 @@ export class ProductionQueue {
     this.emit();
   }
   async start(onlyJobId=null, checkCurrent){
-    if(this.running)return;this.running=true;this.paused=false;this.emit();
+    if(this.running)return;
+    // Starting authorizes this snapshot, not jobs the editor may enqueue mid-run.
+    const batch=this.jobs.filter(job=>job.status==='queued'&&(onlyJobId===null||job.job_id===onlyJobId));
+    this.running=true;this.paused=false;this.emit();
     try{
-      while(!this.paused){
-        const job=this.jobs.find(item=>item.status==='queued'&&(onlyJobId===null||item.job_id===onlyJobId));if(!job)break;
+      for(const job of batch){
+        if(this.paused)break;
+        if(job.status!=='queued')continue;
         job.status='running';this.currentAbort=new AbortController();this.emit();
         try{
           if(checkCurrent)await this.run(job,this.currentAbort.signal,checkCurrent);
@@ -31,6 +35,7 @@ export class ProductionQueue {
         // Quota/rate-limit/uncertain/provider failures pause the rest to avoid consuming more.
         if(['failed','uncertain'].includes(job.status)){this.paused=true;break;}
       }
+      if(onlyJobId===null&&this.jobs.some(job=>job.status==='queued'))this.paused=true;
     }finally{this.running=false;this.emit();}
   }
   pause(){this.paused=true;this.emit();}

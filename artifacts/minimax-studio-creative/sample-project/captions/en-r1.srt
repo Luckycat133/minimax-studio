@@ -1,0 +1,11 @@
+1
+00:00:00,450 --> 00:00:02,392
+Good morning. Coffee to go?
+
+2
+00:00:05,450 --> 00:00:08,006
+Yes. One click and I'm out.
+
+3
+00:00:10,450 --> 00:00:11,843
+Take the morning with you.

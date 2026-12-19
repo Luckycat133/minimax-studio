@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "title": "First Light local motion preview",
+  "items": [
+    {
+      "id": "recipe",
+      "kind": "script",
+      "path": "planning/recipe.md",
+      "status": "approved"
+    },
+    {
+      "id": "product",
+      "kind": "image",
+      "path": "images/product-r1.png",
+      "status": "approved"
+    },
+    {
+      "id": "shot-01",
+      "kind": "video",
+      "path": "video/image-motion-r1.mp4",
+      "depends_on": [
+        "product",
+        "recipe"
+      ],
+      "status": "approved"
+    },
+    {
+      "id": "zh-01",
+      "kind": "speech",
+      "path": "audio/zh-01-r1.mp3",
+      "language": "zh-CN",
+      "depends_on": [
+        "recipe"
+      ],
+      "status": "approved"
+    },
+    {
+      "id": "captions-zh",
+      "kind": "captions",
+      "path": "captions/zh-r1.srt",
+      "language": "zh-CN",
+      "depends_on": [
+        "zh-01"
+      ],
+      "status": "approved"
+    },
+    {
+      "id": "edit-zh",
+      "kind": "storyboard",
+      "path": "edit.json",
+      "depends_on": [
+        "shot-01",
+        "zh-01",
+        "captions-zh"
+      ],
+      "status": "approved"
+    }
+  ]
+}

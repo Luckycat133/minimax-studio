@@ -1,0 +1,35 @@
+{
+  "width": 720,
+  "height": 1280,
+  "fps": 30,
+  "shots": [
+    {
+      "id": "shot-01",
+      "seconds": 5
+    },
+    {
+      "id": "shot-02",
+      "seconds": 5
+    },
+    {
+      "id": "shot-03",
+      "seconds": 5
+    }
+  ],
+  "narration": [
+    {
+      "id": "zh-01",
+      "start_seconds": 0.45
+    },
+    {
+      "id": "zh-02",
+      "start_seconds": 5.45
+    },
+    {
+      "id": "zh-03",
+      "start_seconds": 10.45
+    }
+  ],
+  "music": "music",
+  "captions": "captions-zh"
+}

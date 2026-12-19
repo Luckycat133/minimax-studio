@@ -920,3 +920,34 @@ for (const replacement of ['cancel and requeue', 'replace project']) {
     assert.equal(dispatched[0].operation_id, newJob.operation_id);
   });
 }
+
+test('DOM: revisions queued during an active batch wait for a new Start', async t => {
+  const bytes = fixtureWav(), digest = Buffer.from(await webcrypto.subtle.digest('SHA-256', bytes)).toString('hex');
+  const calls = [];
+  let release;
+  const app = setup(JSON.stringify(singleProject()), {service:true, fetch:async (url, options) => {
+    if (url === '/api/dialogue/status') return {ok:true,json:async()=>({enabled:true,session_id:'fixture'})};
+    assert.equal(url, '/api/dialogue/generate');
+    const payload = JSON.parse(options.body);
+    calls.push(payload.text);
+    if (calls.length === 1) await new Promise(resolve=>{ release = resolve; });
+    return {ok:true,json:async()=>({operation_id:payload.operation_id,audio:{
+      format:'wav',base64:Buffer.from(bytes).toString('base64'),sha256:digest
+    }})};
+  }});
+  t.after(()=>app.dom.window.close());
+  await tick(); submitCast(app);
+  app.click('queue-missing-btn'); app.click('queue-start-btn');
+  await until(()=>typeof release === 'function');
+  app.input('text', '第二版未开始'); app.click('save-btn'); app.click('queue-missing-btn');
+  const records = () => JSON.parse(app.window.localStorage.getItem('minimax_dialogue_queue_v2'));
+  assert.deepEqual(records().map(j=>j.status), ['running','queued']);
+  release();
+  await until(()=>records()[0].status === 'done');
+  assert.deepEqual(calls,[singleProject().lines[0].text]);
+  assert.equal(records()[1].status,'queued');
+  assert.equal(app.$('queue-start-btn').disabled,false);
+  app.click('queue-start-btn');
+  await until(()=>records()[1].status === 'done');
+  assert.deepEqual(calls,[singleProject().lines[0].text,'第二版未开始']);
+});

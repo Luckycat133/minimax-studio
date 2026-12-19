@@ -1,0 +1,16 @@
+{
+  "name": "MiniMax Studio Creative — Bilingual Product Videos",
+  "summary": "Plan Mandarin and English product videos around one shared shot list. Coordinate storyboards, images, Hailuo clips, voice-over, music and subtitles, revise individual lines or shots, and export editable assets. Start with a text-only plan.",
+  "description": "Create Mandarin and English product videos from a shared visual plan. MiniMax Studio Creative helps creators carry a brief through storyboarding, media generation, revision and editor handoff.\n\nStart with a text-only plan containing three shots, dialogue for each language and draft subtitles. Review the concept before deciding whether to generate media.\n\nFor production, coordinate images, Hailuo video clips, role-based voice-over and music through supported Agensi tools. Keep approved assets organized by shot and line so you can revise a single element across versions.\n\nExport an editable asset ZIP with a manifest and file hashes. A file-capable agent with Python can package assets. FFmpeg and ffprobe enable optional MP4 previews with selectable subtitles.\n\nThe skill is free. Hosted media generation is billed separately through your Agensi balance, with prices and options determined by the selected tool. The published example demonstrates local editing and export using synthetic assets.",
+  "tags": ["bilingual-video", "product-video", "video-production", "localization", "storyboard", "voice-over", "subtitles", "image-generation", "music", "minimax"],
+  "keywords": ["Mandarin English video", "bilingual product video", "product advertising", "ecommerce video", "video localization", "shared shot list", "editable dialogue", "Hailuo", "MiniMax", "short video"],
+  "use_cases": [
+    "Plan Mandarin and English product ads using shared shots",
+    "Prepare storyboards and dialogue before generating media",
+    "Coordinate product images, video clips, voice-over and music",
+    "Revise one line or shot in an existing project",
+    "Prepare localized subtitle tracks",
+    "Package approved assets for an editor"
+  ],
+  "starter_prompt": "Use MiniMax Studio Creative to plan a 15-second product video for a reusable coffee cup. Give me three shared shots, Mandarin and English dialogue, and draft subtitles for both versions. Use text only and skip all paid media tools. Then revise only the second Mandarin line and show which items need updating."
+}
