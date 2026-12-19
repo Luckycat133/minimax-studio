@@ -951,3 +951,39 @@ test('DOM: revisions queued during an active batch wait for a new Start', async 
   await until(()=>records()[1].status === 'done');
   assert.deepEqual(calls,[singleProject().lines[0].text,'第二版未开始']);
 });
+
+test('DOM: imported fractional cast speed survives other edits; out-of-range values cannot replace it', t => {
+  const base = createProduction(createProject([{line_id:'VOICE_1', character:'旁白', text:'开场。'}]));
+  const prior = assignVoice(base, '旁白', {voice_id:'male-qn-jingying', speed:1.23});
+  const app = setup();
+  t.after(() => app.dom.window.close());
+  app.click('import-btn');
+  app.input('import-text', JSON.stringify(prior));
+  app.click('preview-btn');
+  app.click('apply-import');
+  assert.deepEqual(app.productionState(), prior);
+  app.click('cast-btn');
+  const form = app.$('cast-form'), speed = app.$('cast-speed');
+  assert.equal(speed.value, '1.23');
+  form.requestSubmit();
+  assert.equal(app.$('cast-dialog').open, false, 'unchanged imported settings can be saved');
+  assert.deepEqual(app.productionState(), prior);
+  app.click('cast-btn');
+  app.$('cast-pitch').value = '-2';
+  form.requestSubmit();
+  assert.equal(app.$('cast-dialog').open, false, 'a valid existing speed must not block a pitch edit');
+  const edited = assignVoice(prior, '旁白', {pitch:-2});
+  assert.deepEqual(app.productionState(), edited);
+
+  app.click('cast-btn');
+  for (const bad of ['0.49', '2.01', 'not-a-number', '']) {
+    speed.value = bad;
+    form.requestSubmit();
+    assert.equal(app.$('cast-dialog').open, true);
+    assert.deepEqual(app.productionState(), edited);
+  }
+  speed.value = '1.333';
+  form.requestSubmit();
+  assert.equal(app.$('cast-dialog').open, false);
+  assert.deepEqual(app.productionState(), assignVoice(edited, '旁白', {speed:1.333}));
+});

@@ -77,7 +77,7 @@
     <p>音色来自 MiniMax 官方系统列表，仅分配不产生请求。更改后，该角色旧试音会过期；原音频仍保留。</p>
     <form id="cast-form"><label>角色<input id="cast-character" readonly></label><label>系统音色<select id="cast-voice"></select></label>
     <div class="two-fields"><label>模型<select id="cast-model"><option value="speech-2.8-turbo">Speech 2.8 Turbo</option><option value="speech-2.8-hd">Speech 2.8 HD</option></select></label><label>Provider 情绪<select id="cast-emotion"></select></label></div>
-    <div class="two-fields"><label>语速（0.5–2）<input id="cast-speed" type="number" min="0.5" max="2" step="0.05" value="1" required></label><label>音调（-12–12）<input id="cast-pitch" type="number" min="-12" max="12" step="1" value="0" required></label></div>
+    <div class="two-fields"><label>语速（0.5–2）<input id="cast-speed" type="number" min="0.5" max="2" step="any" value="1" required></label><label>音调（-12–12）<input id="cast-pitch" type="number" min="-12" max="12" step="1" value="0" required></label></div>
     <label>读音词典：每行 词语/读音<textarea id="cast-pronunciation" rows="3" placeholder="乐川/(yue4)(chuan1)"></textarea></label><p class="muted-note">台词中的情绪和表演备注保留给人工审核，不会当作有效 API 参数直接发送。</p><p id="cast-error" role="alert"></p><div class="dialog-actions"><button id="cast-cancel" type="button" class="soft-button">取消</button><button class="primary-button" type="submit">保存角色配置</button></div></form>
   </dialog>
   <noscript>需要启用 JavaScript 才能编辑此本地工作区。这里不会调用模型或生成音频。</noscript>
