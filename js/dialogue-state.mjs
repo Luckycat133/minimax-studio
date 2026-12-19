@@ -1,5 +1,5 @@
 import { parseCSV, mergeRows, MAX_INPUT_BYTES } from './dialogue-core.mjs';
-import { createProduction, migrateLegacyProject, parseProduction, syncProject, VOICES } from './production-core.mjs';
+import { createProduction, hasDangerousKey, migrateLegacyProject, parseProduction, syncProject, VOICES } from './production-core.mjs';
 
 export const STORAGE_KEY = 'minimax_studio_production_v2';
 export const LEGACY_STORAGE_KEY = 'minimax_studio_offline_dialogue_v1';
@@ -146,7 +146,7 @@ export function restoreQueueRecords(storage) {
   try {
     storedQueueSnapshot = storage.getItem(QUEUE_STORAGE_KEY);
     const old = JSON.parse(storedQueueSnapshot ?? '[]');
-    if (!Array.isArray(old)) throw new Error('Invalid queue');
+    if (!Array.isArray(old) || hasDangerousKey(old)) throw new Error('Invalid queue');
     const valid = old.filter(job =>
       job &&
       typeof job.status === 'string' && Object.hasOwn(QUEUE_JOB_LABELS, job.status) &&

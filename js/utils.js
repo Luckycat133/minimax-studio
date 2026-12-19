@@ -38,10 +38,24 @@ const Utils = {
     toast.append(icon, text);
     container.appendChild(toast);
     requestAnimationFrame(() => toast.classList.add('show'));
-    setTimeout(() => {
+
+    let dismissed = false;
+    let fadeTimer = null;
+    const unrefTimer = timer => {
+      if (timer && typeof timer.unref === 'function') timer.unref();
+      return timer;
+    };
+    const dismiss = () => {
+      if (dismissed) return;
+      dismissed = true;
+      clearTimeout(autoTimer);
+      clearTimeout(fadeTimer);
       toast.classList.remove('show');
-      setTimeout(() => toast.remove(), 300);
-    }, duration);
+      fadeTimer = unrefTimer(setTimeout(() => toast.remove(), 300));
+    };
+    const autoTimer = unrefTimer(setTimeout(dismiss, duration));
+    toast._dismiss = dismiss;
+    return toast;
   },
 
   fileToBase64(file) {

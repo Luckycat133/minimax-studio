@@ -207,6 +207,8 @@ class ResultViewer {
 
   openLightbox(src) {
     if (!this.lightbox || !this.lightboxImage || typeof src !== 'string') return;
+    const trimmed = src.trim();
+    if (/^(?:javascript|vbscript):/i.test(trimmed) || /^data:text\/html/i.test(trimmed)) return;
     const safeSrc = /^data:image\/(?:png|jpe?g);base64,[A-Za-z0-9+/=]+$/i.test(src) || src.startsWith('blob:')
       ? src
       : this.mediaApi.getMediaUrl(src);

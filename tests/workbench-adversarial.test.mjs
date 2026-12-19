@@ -14,6 +14,14 @@ import {
   readBoundedJson
 } from '../server/loopback-http.mjs';
 
+import {
+  parseProduction,
+  createProduction
+} from '../js/production-core.mjs';
+import {
+  restoreQueueRecords
+} from '../js/dialogue-state.mjs';
+
 const require = createRequire(import.meta.url);
 const models = require('../js/models.js');
 const { WORKBENCH_MODE } = require('../js/workbench-mode.js');
@@ -142,6 +150,7 @@ test('result-viewer & utils adversarial: blob URL revocation on error/empty, lig
   const toast = doc.querySelector('#toast-container .toast');
   assert.equal(toast.querySelectorAll('img').length, 0);
   assert.equal(toast.querySelector('.toast-message').textContent, '<img src=x onerror=alert(1)>');
+  toast._dismiss?.();
 
   const overlay = Utils.createLoadingOverlay('<script>alert(1)</script>');
   assert.equal(overlay.querySelectorAll('script').length, 0);
@@ -183,8 +192,12 @@ test('result-viewer & utils adversarial: blob URL revocation on error/empty, lig
   viewer.showEmpty();
   assert.deepEqual(revoked, ['blob:mock-1', 'blob:mock-2']);
 
-  // Lightbox rejects javascript: and SVG data URLs
+  // Lightbox rejects javascript:, vbscript:, data:text/html, and SVG data URLs
   viewer.openLightbox('javascript:alert(1)');
+  assert.equal(doc.getElementById('image-lightbox').classList.contains('open'), false);
+  viewer.openLightbox('vbscript:msgbox(1)');
+  assert.equal(doc.getElementById('image-lightbox').classList.contains('open'), false);
+  viewer.openLightbox('data:text/html,<script>alert(1)</script>');
   assert.equal(doc.getElementById('image-lightbox').classList.contains('open'), false);
   viewer.openLightbox('data:image/svg+xml;base64,PHN2Zz4=');
   assert.equal(doc.getElementById('image-lightbox').classList.contains('open'), false);
@@ -192,6 +205,20 @@ test('result-viewer & utils adversarial: blob URL revocation on error/empty, lig
   assert.equal(doc.getElementById('image-lightbox').classList.contains('open'), true);
   viewer.closeLightbox();
   assert.equal(doc.getElementById('lightbox-image').getAttribute('src'), '');
+
+  // Prototype-pollution keys are rejected during production & queue hydration
+  const baseJson = JSON.stringify(createProduction());
+  const protoPayload = baseJson.replace('"schema_version":2', '"__proto__":{"polluted":true},"schema_version":2');
+  assert.throws(() => parseProduction(protoPayload), /非法键名/);
+  const memStorage = {
+    data: new Map([['minimax_dialogue_queue_v2', '[{"__proto__":{"polluted":true}}]']]),
+    getItem(k) { return this.data.get(k) ?? null; },
+    setItem(k, v) { this.data.set(k, v); },
+    removeItem(k) { this.data.delete(k); }
+  };
+  const restoredQueue = restoreQueueRecords(memStorage);
+  assert.equal(restoredQueue.jobs.length, 0);
+  assert.ok(restoredQueue.queueStorageBlocked);
 });
 
 test('session, gallery & studio-runner adversarial: fail-closed non-legacy isolation, double-submit lock, stale works guard, and cancel race', async t => {

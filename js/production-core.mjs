@@ -12,6 +12,17 @@ export const MAX_ARCHIVE_BYTES = 130 * 1024 * 1024;
 const MAX_UNIQUE_AUDIO_BYTES = 100 * 1024 * 1024;
 const fail = message => { throw new Error(message); };
 const clone = value => JSON.parse(JSON.stringify(value));
+const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+export function hasDangerousKey(value, seen = new WeakSet()) {
+  if (!value || typeof value !== 'object') return false;
+  if (seen.has(value)) return false;
+  seen.add(value);
+  if (Array.isArray(value)) return value.some(item => hasDangerousKey(item, seen));
+  for (const key of Object.getOwnPropertyNames(value)) {
+    if (DANGEROUS_KEYS.has(key) || hasDangerousKey(value[key], seen)) return true;
+  }
+  return false;
+}
 const freshCast = character => ({ character, voice_id:'', model:'speech-2.8-turbo', speed:1, pitch:0, emotion:'', pronunciation:[] });
 function normalizeCast(value) {
   const result = freshCast(String(value.character ?? '').trim());
@@ -176,6 +187,7 @@ export function reviewTake(state,take_id,decision,available=new Set()) {
 export function parseProduction(input) {
   if (typeof input!=='string'||new TextEncoder().encode(input).length>MAX_INPUT_BYTES) fail('项目 JSON 最大 2 MiB');
   let data;try{data=JSON.parse(input);}catch{fail('项目 JSON 格式错误');}
+  if (hasDangerousKey(data)) fail('项目 JSON 包含非法键名');
   if (data?.schema_version===1) return migrateLegacyProject(input);
   if (!data||data.schema_version!==2) fail('不支持的项目版本');
   let state=createProduction(data.project);
