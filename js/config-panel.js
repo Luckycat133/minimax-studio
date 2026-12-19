@@ -29,7 +29,7 @@ function isAcceptedFileType(fileType, acceptSpec = '*') {
   });
 }
 
-function collectConfigParams(container, uploadedImageData = null) {
+function readPanelValues(container, uploadedImageData = null) {
   const params = {};
   if (!container) return params;
   container.querySelectorAll('[data-key]').forEach(el => {
@@ -45,15 +45,26 @@ function collectConfigParams(container, uploadedImageData = null) {
   return params;
 }
 
+function forEachCondition(container, values, visit) {
+  container?.querySelectorAll('.param-group[data-condition-field]').forEach(group => {
+    const condition = { field: group.dataset.conditionField, value: group.dataset.conditionValue };
+    visit(group, _CONFIG_ADAPTERS.isParamConditionMet(condition, values));
+  });
+}
+
+function collectConfigParams(container, uploadedImageData = null) {
+  const values = readPanelValues(container, uploadedImageData);
+  const params = { ...values };
+  // Preserve hidden drafts in the editor, but do not submit them to any backend.
+  forEachCondition(container, values, (group, active) => {
+    if (!active) delete params[group.dataset.param];
+  });
+  return params;
+}
+
 function syncConditionalFields(container) {
-  if (!container) return;
-  const values = collectConfigParams(container, null);
-  container.querySelectorAll('.param-group[data-condition-field]').forEach(group => {
-    const condition = {
-      field: group.dataset.conditionField,
-      value: group.dataset.conditionValue
-    };
-    group.classList.toggle('hidden', !_CONFIG_ADAPTERS.isParamConditionMet(condition, values));
+  forEachCondition(container, readPanelValues(container), (group, active) => {
+    group.classList.toggle('hidden', !active);
   });
 }
 
