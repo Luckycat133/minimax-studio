@@ -2,7 +2,7 @@ name: Deploy static content to Pages
 
 on:
   push:
-    branches: [main, chore/refactor-redundancy-minimax-studio-20261128-992cf1e]
+    branches: [main, 'chore/refactor-redundancy-*', 'refactor/*']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -17,6 +17,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -24,10 +25,21 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
+      - name: Set up Python and ruff
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
       - name: Install test dependencies without browser downloads
         env:
           PUPPETEER_SKIP_DOWNLOAD: "true"
-        run: npm ci
+        run: |
+          npm ci
+          python3 -m pip install --disable-pip-version-check 'ruff==0.9.10'
+      - name: Static syntax checks
+        run: |
+          python3 -m compileall -q scripts tests .agents/skills/minimax-studio-creative/scripts
+          python3 -m ruff check scripts tests .agents/skills/minimax-studio-creative/scripts
+          for f in server/*.mjs js/*.mjs js/*.js; do node --check "$f"; done
       - name: Test offline dialogue, DOM and multimodal contracts
         run: npm test
       - name: Test loopback multimodal browser flows without provider calls

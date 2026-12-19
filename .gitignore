@@ -28,6 +28,7 @@ dist/
 build/
 _site/
 __pycache__/
+.ruff_cache/
 
 # Logs
 *.log

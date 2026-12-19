@@ -43,6 +43,16 @@ def inline_esm_modules(module_sources: list[str], entry_source: str) -> str:
     return script
 
 
+def _csp_sha256(text: str) -> str:
+    return b64encode(sha256(text.encode("utf-8")).digest()).decode("ascii")
+
+
+def _replace_exact(text: str, old: str, new: str, label: str) -> str:
+    if old not in text:
+        raise ValueError(f"Missing required anchor in dialogue.html: {label}")
+    return text.replace(old, new, 1)
+
+
 def build_offline(destination: Path, root: Path = ROOT) -> None:
     html = (root / "dialogue.html").read_text(encoding="utf-8")
     css = "\n".join((root / path).read_text(encoding="utf-8") for path in ("css/styles.css", "css/dialogue.css"))
@@ -59,23 +69,30 @@ def build_offline(destination: Path, root: Path = ROOT) -> None:
     )
     if "</script" in script.lower() or "</style" in css.lower():
         raise ValueError("Unsafe inline terminator")
-    digest = lambda text: b64encode(sha256(text.encode("utf-8")).digest()).decode("ascii")
-    html = re.sub(r'  <link rel="stylesheet"[^>]+>\n', "", html)
-    html = html.replace("connect-src 'self'", "connect-src 'none'")
-    html = html.replace(
+    html, stylesheet_count = re.subn(r'  <link rel="stylesheet"[^>]+>\n', "", html)
+    if stylesheet_count < 1:
+        raise ValueError("Missing required anchor in dialogue.html: stylesheet link")
+    html = _replace_exact(html, "connect-src 'self'", "connect-src 'none'", "connect-src 'self'")
+    html = _replace_exact(
+        html,
         "script-src 'self'; style-src 'self'",
-        f"script-src 'sha256-{digest(script)}'; style-src 'sha256-{digest(css)}'",
+        f"script-src 'sha256-{_csp_sha256(script)}'; style-src 'sha256-{_csp_sha256(css)}'",
+        "script-src/style-src CSP",
     )
-    html = html.replace(
+    html = _replace_exact(
+        html,
         '  <script type="module" src="js/dialogue.mjs"></script>',
         f'<style>{css}</style>\n<script type="module">{script}</script>',
+        'script type="module" src="js/dialogue.mjs"',
     )
-    html = html.replace('href="dialogue.html"', 'href=""')
-    html = re.sub(
+    html = _replace_exact(html, 'href="dialogue.html"', 'href=""', 'href="dialogue.html"')
+    html, legacy_count = re.subn(
         r'    <a class="legacy-link".*?</a>',
         '    <div class="legacy-link">独立离线预览<small>不包含原实验界面的 API 调用</small></div>',
         html,
     )
+    if legacy_count < 1:
+        raise ValueError("Missing required anchor in dialogue.html: .legacy-link")
     destination.parent.mkdir(parents=True, exist_ok=True)
     with destination.open("x", encoding="utf-8") as output:
         output.write(html)
