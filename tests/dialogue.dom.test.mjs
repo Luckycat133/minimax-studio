@@ -987,3 +987,45 @@ test('DOM: imported fractional cast speed survives other edits; out-of-range val
   assert.equal(app.$('cast-dialog').open, false);
   assert.deepEqual(app.productionState(), assignVoice(edited, '旁白', {speed:1.333}));
 });
+
+test('DOM: ZIP export waits for an in-flight WAV import instead of backing up the previous state', async t => {
+  const app = setup(JSON.stringify(singleProject()));
+  t.after(() => app.dom.window.close());
+  const bytes = fixtureWav();
+  let finishRead;
+  Object.defineProperty(app.$('audio-file'), 'files', {value: [{
+    size: bytes.length, arrayBuffer: () => new Promise(resolve => { finishRead = resolve; }),
+  }]});
+  app.$('audio-file').dispatchEvent(new app.window.Event('change'));
+  app.click('draft-export-btn');
+  await tick();
+  assert.equal(app.downloads.length, 0);
+  assert.match(app.$('notice').textContent, /录音操作/);
+  finishRead(bytes.buffer);
+  await until(() => app.$('audio-storage-status').textContent.includes('录音已保存'));
+  app.click('draft-export-btn');
+  await until(() => app.downloads.length === 1);
+  const members = readStoredZip(new Uint8Array(await app.downloads[0].blob.arrayBuffer()));
+  const historyPath = 'takes/' + app.productionState().takes[0].take_id + '.wav';
+  assert.deepEqual(members[historyPath], bytes);
+});
+
+test('DOM: ZIP export is blocked while a fixture queue job is awaiting its result', async t => {
+  let finish, posts = 0;
+  const app = setup(JSON.stringify(singleProject()), {service: true, fetch: async (url) => {
+    if (url === '/api/dialogue/status') return {ok:true, json:async () => ({enabled:true,session_id:'test'})};
+    posts++;
+    return new Promise(resolve => { finish = () => resolve({ok:false,status:503,json:async () => ({error:{message:'fixture'}})}); });
+  }});
+  t.after(() => app.dom.window.close());
+  await tick(); submitCast(app); app.click('generate-line-btn');
+  await until(() => posts === 1);
+  app.click('draft-export-btn'); app.click('export-btn');
+  await tick();
+  assert.equal(app.downloads.length, 0);
+  assert.match(app.$('notice').textContent, /录音操作/);
+  finish();
+  await until(() => app.$('queue-list').textContent.includes('fixture'));
+  app.click('draft-export-btn');
+  await until(() => app.downloads.length === 1);
+});

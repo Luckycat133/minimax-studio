@@ -143,6 +143,8 @@ function download(bytes, filename, mime) {
 function requireSaved() { if (dirty) { notify('请先保存或撤销当前台词修改，再导出', true); return false; } return true; }
 async function exportProduction(approvedOnly) {
   if (!requireSaved()) return;
+  // A selected recording may not yet have a take or bytes in the workspace snapshot.
+  if (pendingAudio || queue.running) return notify('请等待当前录音操作结束再导出工作包', true);
   // A partial cache during startup is not evidence that stored recordings are missing.
   if (restoringAudio) return notify('正在恢复浏览器录音，请完成后再导出工作包', true);
   const result = await buildProductionExport(production, assets, { approvedOnly });
