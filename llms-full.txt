@@ -404,7 +404,7 @@ MiniMax APIs standardize return status in `base_resp`:
 
 The repository includes an explicit static build harness to protect sensitive data:
 - **Build script**: `scripts/build_pages.py`
-- **Published Asset Allowlist** (27 files strictly, authoritative list in `scripts/build_pages.py`):
+- **Published Asset Allowlist** (28 files strictly, authoritative list in `scripts/build_pages.py`):
   1. `index.html`
   2. `dialogue.html`
   3. `llms.txt`
@@ -417,21 +417,22 @@ The repository includes an explicit static build harness to protect sensitive da
   10. `js/production-storage.mjs`
   11. `js/production-queue.mjs`
   12. `css/styles.css`
-  13. `css/themes.css`
-  14. `js/polyfills.js`
-  15. `js/model-adapters.js`
-  16. `js/models.js`
-  17. `js/utils.js`
-  18. `js/templates.js`
-  19. `js/api.js`
-  20. `js/backend-api.js`
-  21. `js/workbench-mode.js`
-  22. `js/workbench-session.js`
-  23. `js/works-gallery.js`
-  24. `js/config-panel.js`
-  25. `js/result-viewer.js`
-  26. `js/studio-runner.js`
-  27. `js/app.js`
+  13. `css/components.css`
+  14. `css/themes.css`
+  15. `js/polyfills.js`
+  16. `js/model-adapters.js`
+  17. `js/models.js`
+  18. `js/utils.js`
+  19. `js/templates.js`
+  20. `js/api.js`
+  21. `js/backend-api.js`
+  22. `js/workbench-mode.js`
+  23. `js/workbench-session.js`
+  24. `js/works-gallery.js`
+  25. `js/config-panel.js`
+  26. `js/result-viewer.js`
+  27. `js/studio-runner.js`
+  28. `js/app.js`
 - **Guaranteed Isolation**:
   - The script refuses to build if `_site` already exists, avoiding stale residue.
   - Symlinks pointing outside or inside are strictly rejected.

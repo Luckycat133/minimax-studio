@@ -134,7 +134,9 @@ class BackendAPI {
     if (this._authSession !== session) return;
     this.clearToken();
     this.user = null;
-    if (typeof app !== 'undefined' && app) {
+    if (typeof this.onSessionExpired === 'function') {
+      this.onSessionExpired();
+    } else if (typeof app !== 'undefined' && app) {
       app.user = null;
       app.updateAuthUI(false);
       app.showAuthModal();
@@ -283,8 +285,8 @@ class BackendAPI {
         method: 'POST',
         body: { refreshToken: this.refreshToken }
       });
-    } catch (e) {
-      // ignore
+    } catch (error) {
+      console.warn('Logout request failed:', error?.message || error);
     }
     this.clearToken();
     this.user = null;
@@ -293,8 +295,8 @@ class BackendAPI {
   async logoutAll() {
     try {
       await this.request('/api/auth/logout-all', { method: 'POST' });
-    } catch (e) {
-      // ignore
+    } catch (error) {
+      console.warn('Logout-all request failed:', error?.message || error);
     }
     this.clearToken();
     this.user = null;

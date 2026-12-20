@@ -7,7 +7,7 @@
 > The local recording workflow passed Chromium import, playback, review and ZIP
 > round-trip checks with synthetic WAVs. Live MiniMax entitlement, generated
 > speech quality and billing were not tested. The reviewed static Pages build
-> and deployment passed on v0.3.0.
+> and deployment passed on v0.3.4.
 
 MiniMax Studio retains its original creative-workbench identity. The legacy
 multimodal experiment remains separate from the new dialogue workflow.

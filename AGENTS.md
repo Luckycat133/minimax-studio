@@ -19,6 +19,7 @@ Read `README.md` and `.agents/SKILLS.md` before substantive work. Use the projec
 | Puppeteer voice-workspace browser flow | `npm run test:browser` |
 | Puppeteer legacy workbench loopback fixture | `npm run test:browser:legacy` |
 | Python packaging, offline build & creative tests | `python3 -m unittest discover -s tests -v` |
+| Python lint & static checks (CI) | `uvx ruff==0.9.10 check scripts tests .agents/skills/minimax-studio-creative/scripts` |
 | Allowlisted Pages artifact build (`_site/`) | `npm run build` |
 | Standalone offline voice HTML build | `npm run build:offline` |
 | Controlled fixture backend | `npm run studio` |

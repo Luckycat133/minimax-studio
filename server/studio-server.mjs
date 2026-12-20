@@ -146,7 +146,10 @@ export function createStudioServer({ now = Date.now, delayMs = 300, rootDir = RO
       if (!ASSETS.has(relative)) return fail(res, 404, 'Not found.');
       const asset = await readSafeStaticFile(rootDir, relative, { rethrowUnexpected: true });
       if (!asset) return fail(res, 404, 'Not found.');
-      res.writeHead(200, { 'Content-Type': `${asset.contentType}; charset=utf-8`, 'Content-Length': asset.content.length });
+      const contentType = /^(?:text\/|application\/(?:javascript|json))/.test(asset.contentType)
+        ? `${asset.contentType}; charset=utf-8`
+        : asset.contentType;
+      res.writeHead(200, { 'Content-Type': contentType, 'Content-Length': asset.content.length });
       res.end(req.method === 'HEAD' ? undefined : asset.content);
     } catch (error) {
       if (res.headersSent) return res.destroy();
