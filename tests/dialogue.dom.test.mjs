@@ -33,7 +33,9 @@ function setup(saved, options={}) {
   if (options.queueRaw !== undefined) window.localStorage.setItem('minimax_dialogue_queue_v2', options.queueRaw);
   else if (options.queue) window.localStorage.setItem('minimax_dialogue_queue_v2', JSON.stringify(options.queue));
   window.eval(options.audioLimit === undefined ? bundleScript
-    : bundleScript.replaceAll('> 100 * 1024 * 1024', '> ' + options.audioLimit));
+    : bundleScript
+      .replaceAll('> 100 * 1024 * 1024', '> ' + options.audioLimit)
+      .replaceAll('MAX_WORKSPACE_AUDIO_BYTES = 100 * 1024 * 1024', 'MAX_WORKSPACE_AUDIO_BYTES = ' + options.audioLimit));
   const $ = id => window.document.getElementById(id);
   const input = (id, value) => { $(id).value = value; $(id).dispatchEvent(new window.Event('input', { bubbles: true })); };
   const click = id => $(id).click();

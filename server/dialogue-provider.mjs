@@ -25,8 +25,6 @@ function outcome(error, operationId) {
   return freeze({ status: safe.status, body: { ...(operationId ? { operation_id: operationId } : {}), error: { code: safe.code, message: safe.message, uncertain: safe.uncertain } } });
 }
 
-const BLOCKED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-
 export function validateGenerationRequest(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input) || hasDangerousKey(input) || Object.getOwnPropertyNames(input).some(key => !FIELDS.includes(key))) invalid('Expected the supported generation fields only.');
   const { operation_id, text, voice_id, model = SUPPORTED_MODELS[0], speed = 1, pitch = 0, emotion = '', pronunciation = [] } = input;

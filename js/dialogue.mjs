@@ -86,9 +86,15 @@ function renderHistory(line) {
   $('history-count').textContent = `${line.history.length} 个旧版本`;
   $('history-list').replaceChildren();
   if (!line.history.length) $('history-list').append(node('p', 'history-entry', '保存改写后会保留旧文本，并仅更新这一条的版本与文件名。'));
+  const takeCountsByRevision = new Map();
+  for (const take of production.takes) {
+    if (take.line_id !== line.line_id) continue;
+    takeCountsByRevision.set(take.revision, (takeCountsByRevision.get(take.revision) ?? 0) + 1);
+  }
   for (const old of [...line.history].reverse()) {
     const entry = node('article', 'history-entry');
-    entry.append(node('strong', '', `v${String(old.revision).padStart(3, '0')} · ${old.character} · ${old.emotion || '未标情绪'}`), node('p', '', old.text), node('p', '', `备注：${old.direction || '无'}`), node('p', '', `v${old.revision} · ${production.takes.filter(take => take.line_id === line.line_id && take.revision === old.revision).length} 个保留试音版本（见试音列表）`));
+    const retainedTakes = takeCountsByRevision.get(old.revision) ?? 0;
+    entry.append(node('strong', '', `v${String(old.revision).padStart(3, '0')} · ${old.character} · ${old.emotion || '未标情绪'}`), node('p', '', old.text), node('p', '', `备注：${old.direction || '无'}`), node('p', '', `v${old.revision} · ${retainedTakes} 个保留试音版本（见试音列表）`));
     $('history-list').append(entry);
   }
 }
@@ -285,9 +291,16 @@ function pruneAssets() {
   for (const id of assets.keys()) if (!needed.has(id)) { assets.delete(id); if (audioURLs.has(id)) { URL.revokeObjectURL(audioURLs.get(id)); audioURLs.delete(id); } unpersistedAssets.delete(id); }
   unsavedAudio = unpersistedAssets.size > 0;
 }
+const MAX_WORKSPACE_AUDIO_BYTES = 100 * 1024 * 1024;
+function currentAssetBytes() {
+  let total = 0;
+  for (const value of assets.values()) total += value.length;
+  return total;
+}
 async function restoreAssets() {
   const epoch = ++restoreEpoch; let missing = 0, limited = false;
   restoringAudio = true;
+  let totalBytes = currentAssetBytes();
   for (const take of production.takes) {
     if (epoch !== restoreEpoch) return; if (assets.has(take.asset_id)) continue;
     try {
@@ -295,8 +308,9 @@ async function restoreAssets() {
       if (!bytes) { missing++; continue; }
       const info = validateWav(bytes); if (info.byte_length !== take.byte_length || info.duration_ms !== take.duration_ms || await audioDigest(bytes) !== take.sha256) { missing++; continue; }
       if (epoch !== restoreEpoch) return;
-      if ([...assets.values()].reduce((sum, value) => sum + value.length, 0) + bytes.length > 100 * 1024 * 1024) { missing++; limited = true; continue; }
+      if (totalBytes + bytes.length > MAX_WORKSPACE_AUDIO_BYTES) { missing++; limited = true; continue; }
       assets.set(take.asset_id, bytes);
+      totalBytes += bytes.length;
     } catch { missing++; }
   }
   if (epoch !== restoreEpoch) return;
@@ -311,8 +325,8 @@ async function commitAudio(id, bytes, options) {
   checkCurrent?.();
   const result = await attachTake(production, id, bytes, { ...options, getState: () => { checkCurrent?.(); return production; } });
   checkCurrent?.();
-  const uniqueBytes = [...assets.values()].reduce((sum, value) => sum + value.length, 0);
-  if (!assets.has(result.take.asset_id) && uniqueBytes + bytes.length > 100 * 1024 * 1024) throw new Error('当前工作区音频已超过 100 MiB，请先导出并拆分项目');
+  const uniqueBytes = currentAssetBytes();
+  if (!assets.has(result.take.asset_id) && uniqueBytes + bytes.length > MAX_WORKSPACE_AUDIO_BYTES) throw new Error('当前工作区音频已超过 100 MiB，请先导出并拆分项目');
   assets.set(result.take.asset_id, result.bytes);
   unpersistedAssets.add(result.take.asset_id); unsavedAudio = true; updateTakeState(result.state);
   checkCurrent?.();

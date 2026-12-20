@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDialogueServer, parseCLI } from '../server/dialogue-server.mjs';
 import { createDialogueProvider } from '../server/dialogue-provider.mjs';
+import { createStudioServer } from '../server/studio-server.mjs';
 
 function request(address, { path = '/api/dialogue/status', method = 'GET', headers = {}, body, chunks } = {}) {
   return new Promise((resolve, reject) => {

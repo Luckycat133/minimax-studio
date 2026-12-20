@@ -119,6 +119,21 @@ export function summarizeCastRoles(project, cast) {
   });
 }
 
+function linesEqual(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.line_id === b.line_id &&
+    a.character === b.character &&
+    a.text === b.text &&
+    a.emotion === b.emotion &&
+    a.direction === b.direction &&
+    a.revision === b.revision &&
+    (a.checks ?? 0) === (b.checks ?? 0) &&
+    (a.history?.length ?? 0) === (b.history?.length ?? 0)
+  );
+}
+
 export function previewDialogueImport(raw, production, project) {
   const isProject = String(raw ?? '').trim().startsWith('{');
   const next = isProject
@@ -126,10 +141,16 @@ export function previewDialogueImport(raw, production, project) {
     : syncProject(production, mergeRows(project, parseCSV(raw)));
   const importedProject = next.project;
   const prior = new Map(project.lines.map(line => [line.line_id, line]));
-  const added = importedProject.lines.filter(line => !prior.has(line.line_id)).length;
-  const changed = importedProject.lines.filter(line =>
-    prior.has(line.line_id) && JSON.stringify(line) !== JSON.stringify(prior.get(line.line_id))
-  ).length;
+  let added = 0;
+  let changed = 0;
+  for (const line of importedProject.lines) {
+    const prev = prior.get(line.line_id);
+    if (!prev) {
+      added++;
+    } else if (!linesEqual(line, prev)) {
+      changed++;
+    }
+  }
   const message = isProject
     ? `JSON 将整体替换当前项目：${importedProject.title}，${importedProject.lines.length} 条台词。若需保留当前项目，请取消并另存 JSON。`
     : `CSV 将按 ID 合并：新增 ${added} 条，更新 ${changed} 条；未列出的原台词保留。合计 ${importedProject.lines.length} 条。`;
@@ -203,7 +224,7 @@ export function saveQueueRecords(storage, jobs, storedQueueSnapshot, queueStorag
         queueWarning: conflictReason
       };
     }
-    const content = JSON.stringify(jobs.map(job => ({ ...job })));
+    const content = JSON.stringify(jobs);
     storage.setItem(QUEUE_STORAGE_KEY, content);
     return {
       ok: true,
@@ -224,9 +245,17 @@ export function saveQueueRecords(storage, jobs, storedQueueSnapshot, queueStorag
 export function selectVisibleQueueJobs(jobs, recentLimit = 30) {
   // Failed / uncertain operations must stay visible even in a long batch. Losing
   // their IDs could turn a read-only recovery into an accidentally billed retry.
-  const priority = jobs.filter(job => job.uncertain || ['failed', 'uncertain', 'running'].includes(job.status));
-  const prioritySet = new Set(priority);
-  const visible = [...priority, ...jobs.filter(job => !prioritySet.has(job)).slice(-recentLimit)];
+  const priority = [];
+  const nonPriority = [];
+  for (const job of jobs) {
+    if (job.uncertain || job.status === 'failed' || job.status === 'uncertain' || job.status === 'running') {
+      priority.push(job);
+    } else {
+      nonPriority.push(job);
+    }
+  }
+  const tail = recentLimit > 0 ? nonPriority.slice(-recentLimit) : [];
+  const visible = priority.length ? [...priority, ...tail] : tail;
   return {
     visible,
     hiddenCount: Math.max(0, jobs.length - visible.length)

@@ -78,6 +78,14 @@ test('dialogue-state: filterDialogueStates, summarizeCastRoles and previewDialog
   assert.equal(csvPreview.added, 1);
   assert.equal(csvPreview.changed, 1);
   assert.equal(csvPreview.next.project.lines.length, 21);
+
+  const noopCsvPreview = previewDialogueImport(
+    'line_id,character,text,emotion,direction\nSC01_L001,林舟,钟停在三点一刻，可窗外的影子还在走。,疑惑,三点一刻读作十五分钟；句尾稍停',
+    prod,
+    prod.project
+  );
+  assert.equal(noopCsvPreview.added, 0);
+  assert.equal(noopCsvPreview.changed, 0);
 });
 
 test('dialogue-state: queue crash recovery, partial corruption lock, priority windowing and session guard', () => {
