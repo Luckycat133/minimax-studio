@@ -1,9 +1,10 @@
 const API_BASE = window.location.origin;
 
 class BackendAPI {
-  constructor() {
-    this.token = localStorage.getItem('auth_token') || '';
-    this.refreshToken = localStorage.getItem('refresh_token') || '';
+  constructor(storage = globalThis.localStorage) {
+    this._storage = storage;
+    this.token = this._readStorage('auth_token');
+    this.refreshToken = this._readStorage('refresh_token');
     this.csrfToken = '';
     this.csrfSession = '';
     this.user = null;
@@ -41,13 +42,28 @@ class BackendAPI {
     this._storeTokens(accessToken, refreshToken);
   }
 
+  _readStorage(key) {
+    try {
+      return this._storage?.getItem(key) || '';
+    } catch {
+      return '';
+    }
+  }
+
+  _writeStorage(key, value) {
+    try {
+      if (value) this._storage?.setItem(key, value);
+      else this._storage?.removeItem(key);
+    } catch {
+      // Ignore storage quota or opaque-origin errors.
+    }
+  }
+
   _storeTokens(accessToken, refreshToken) {
     this.token = accessToken;
     this.refreshToken = refreshToken || '';
-    if (this.token) localStorage.setItem('auth_token', this.token);
-    else localStorage.removeItem('auth_token');
-    if (this.refreshToken) localStorage.setItem('refresh_token', this.refreshToken);
-    else localStorage.removeItem('refresh_token');
+    this._writeStorage('auth_token', this.token);
+    this._writeStorage('refresh_token', this.refreshToken);
   }
 
   clearToken() {
@@ -136,10 +152,10 @@ class BackendAPI {
     this.user = null;
     if (typeof this.onSessionExpired === 'function') {
       this.onSessionExpired();
-    } else if (typeof app !== 'undefined' && app) {
-      app.user = null;
-      app.updateAuthUI(false);
-      app.showAuthModal();
+    } else if (typeof globalThis.app !== 'undefined' && globalThis.app) {
+      globalThis.app.user = null;
+      globalThis.app.updateAuthUI?.(false);
+      globalThis.app.showAuthModal?.();
     }
   }
 

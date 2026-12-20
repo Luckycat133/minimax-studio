@@ -23,13 +23,14 @@ const MAX_OPERATIONS = 128;
 const MIN_TTL = 30 * 60 * 1000;
 const ID = '[0-9a-f]{32}';
 const ASSETS = new Set([
-  'index.html', 'css/styles.css', 'css/themes.css', 'js/polyfills.js',
-  'js/model-adapters.js', 'js/models.js', 'js/utils.js', 'js/templates.js',
-  'js/api.js', 'js/backend-api.js', 'js/workbench-mode.js', 'js/workbench-session.js',
-  'js/works-gallery.js', 'js/config-panel.js', 'js/result-viewer.js', 'js/studio-runner.js',
-  'js/app.js', 'dialogue.html', 'css/dialogue.css', 'js/dialogue.mjs',
-  'js/dialogue-core.mjs', 'js/dialogue-state.mjs', 'js/production-core.mjs',
-  'js/production-storage.mjs', 'js/production-queue.mjs',
+  'index.html', 'dialogue.html', 'llms.txt', 'llms-full.txt',
+  'css/dialogue.css', 'css/styles.css', 'css/components.css', 'css/themes.css',
+  'js/polyfills.js', 'js/model-adapters.js', 'js/models.js', 'js/utils.js',
+  'js/templates.js', 'js/api.js', 'js/backend-api.js', 'js/workbench-mode.js',
+  'js/workbench-session.js', 'js/works-gallery.js', 'js/config-panel.js',
+  'js/result-viewer.js', 'js/studio-runner.js', 'js/app.js',
+  'js/dialogue.mjs', 'js/dialogue-core.mjs', 'js/dialogue-state.mjs',
+  'js/production-core.mjs', 'js/production-storage.mjs', 'js/production-queue.mjs',
 ]);
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 const inputField = Object.freeze({ chat: 'messages', image: 'prompt', video: 'prompt', speech: 'text', music: 'prompt', lyrics: 'prompt' });
