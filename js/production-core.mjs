@@ -224,17 +224,17 @@ async function verifyTakeAudio(take, bytes, errorPrefix, verifiedAssets) {
 export async function buildProductionExport(state,assets,options={}) {
   state=parseProduction(JSON.stringify(state));
   assets = new Map(assets);
-  const seenAssets = new Set();
+  const referencedAssets = new Set();
   let uniqueBytes = 0;
   for (const take of state.takes) {
-    if (!assets.has(take.asset_id) || seenAssets.has(take.asset_id)) continue;
+    if (!assets.has(take.asset_id)) continue;
     const bytes = assets.get(take.asset_id);
     if (!(bytes instanceof Uint8Array)) fail('音频缓存类型无效');
-    seenAssets.add(take.asset_id);
+    if (referencedAssets.has(take.asset_id)) continue;
+    referencedAssets.add(take.asset_id);
     uniqueBytes += bytes.byteLength;
     if (uniqueBytes > MAX_UNIQUE_AUDIO_BYTES) fail('工作包独立录音超过 100 MiB，请拆分项目');
   }
-  const referencedAssets = new Set(state.takes.map(take => take.asset_id));
   assets = new Map([...assets].filter(([id]) => referencedAssets.has(id)).map(([id, bytes]) => {
     if (!(bytes instanceof Uint8Array)) fail('音频缓存类型无效');
     return [id, new Uint8Array(bytes)];
