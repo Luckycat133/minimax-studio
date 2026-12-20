@@ -119,6 +119,29 @@ export function summarizeCastRoles(project, cast) {
   });
 }
 
+function historyEntriesEqual(a, b) {
+  const listA = Array.isArray(a) ? a : [];
+  const listB = Array.isArray(b) ? b : [];
+  if (listA.length !== listB.length) return false;
+  for (let i = 0; i < listA.length; i++) {
+    const entryA = listA[i];
+    const entryB = listB[i];
+    if (entryA === entryB) continue;
+    if (!entryA || !entryB) return false;
+    if (
+      entryA.revision !== entryB.revision ||
+      entryA.character !== entryB.character ||
+      entryA.text !== entryB.text ||
+      entryA.emotion !== entryB.emotion ||
+      entryA.direction !== entryB.direction ||
+      (entryA.checks ?? 0) !== (entryB.checks ?? 0)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function linesEqual(a, b) {
   if (a === b) return true;
   if (!a || !b) return false;
@@ -130,7 +153,7 @@ function linesEqual(a, b) {
     a.direction === b.direction &&
     a.revision === b.revision &&
     (a.checks ?? 0) === (b.checks ?? 0) &&
-    (a.history?.length ?? 0) === (b.history?.length ?? 0)
+    historyEntriesEqual(a.history, b.history)
   );
 }
 

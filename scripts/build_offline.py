@@ -47,10 +47,13 @@ def _csp_sha256(text: str) -> str:
     return b64encode(sha256(text.encode("utf-8")).digest()).decode("ascii")
 
 
-def _replace_exact(text: str, old: str, new: str, label: str) -> str:
-    if old not in text:
+def _replace_exact(text: str, old: str, new: str, label: str, *, allow_multiple: bool = False) -> str:
+    count = text.count(old)
+    if count == 0:
         raise ValueError(f"Missing required anchor in dialogue.html: {label}")
-    return text.replace(old, new, 1)
+    if count > 1 and not allow_multiple:
+        raise ValueError(f"Ambiguous anchor in dialogue.html: {label} ({count} matches)")
+    return text.replace(old, new) if allow_multiple else text.replace(old, new, 1)
 
 
 def build_offline(destination: Path, root: Path = ROOT) -> None:
@@ -85,7 +88,13 @@ def build_offline(destination: Path, root: Path = ROOT) -> None:
         f'<style>{css}</style>\n<script type="module">{script}</script>',
         'script type="module" src="js/dialogue.mjs"',
     )
-    html = _replace_exact(html, 'href="dialogue.html"', 'href=""', 'href="dialogue.html"')
+    html = _replace_exact(
+        html,
+        'href="dialogue.html"',
+        'href=""',
+        'href="dialogue.html"',
+        allow_multiple=True,
+    )
     html, legacy_count = re.subn(
         r'    <a class="legacy-link".*?</a>',
         '    <div class="legacy-link">独立离线预览<small>不包含原实验界面的 API 调用</small></div>',

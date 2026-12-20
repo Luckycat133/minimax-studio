@@ -105,6 +105,28 @@ class BackendAPI {
     }
   }
 
+  static _isAbortError(error) {
+    return Boolean(error && (error.name === 'AbortError' || error.code === 'ABORT_ERR'));
+  }
+
+  static _assertResponsePayload(response, data, method) {
+    if (method !== 'HEAD' && response.status !== 204
+        && (!data || typeof data !== 'object' || Array.isArray(data))) {
+      throw new Error('后台返回了无效的响应数据');
+    }
+    return data;
+  }
+
+  static _mapHttpError(response, data, messageOverride) {
+    const fallback = response.status === 401 && data?.code === 'ACCOUNT_LOCKED'
+      ? '账户已被锁定' : '请求失败';
+    const error = new Error(messageOverride || data?.error || fallback);
+    error.code = data?.code;
+    error.status = response.status;
+    error.quota = data?.quota;
+    return error;
+  }
+
   _expireSession(session) {
     if (this._authSession !== session) return;
     this.clearToken();
@@ -150,8 +172,11 @@ class BackendAPI {
           replayed = true;
           if (await this._tryRefreshToken(session, version)) continue;
           this._expireSession(session);
-          error.message = '登录已过期，请重新登录';
-          throw error;
+          throw BackendAPI._mapHttpError(
+            { status: error.status },
+            { code: error.code, quota: error.quota },
+            '登录已过期，请重新登录'
+          );
         }
 
         // Only reads can repeat after an ambiguous network or server failure.
@@ -178,7 +203,8 @@ class BackendAPI {
     try {
       ({ response, data } = await this._readJSON(path, config));
     } catch (error) {
-      if (!options.signal?.aborted && (error.name === 'TypeError' || error.name === 'NetworkError')) {
+      if (!options.signal?.aborted && !BackendAPI._isAbortError(error)
+          && (error.name === 'TypeError' || error.name === 'NetworkError')) {
         const networkError = new Error('网络连接失败，请检查网络设置', { cause: error });
         networkError.networkFailure = true;
         throw networkError;
@@ -187,20 +213,10 @@ class BackendAPI {
     }
 
     if (response.ok) {
-      if (options.method !== 'HEAD' && response.status !== 204
-          && (!data || typeof data !== 'object' || Array.isArray(data))) {
-        throw new Error('后台返回了无效的响应数据');
-      }
-      return data;
+      return BackendAPI._assertResponsePayload(response, data, options.method);
     }
 
-    const fallback = response.status === 401 && data?.code === 'ACCOUNT_LOCKED'
-      ? '账户已被锁定' : '请求失败';
-    const error = new Error(data?.error || fallback);
-    error.code = data?.code;
-    error.status = response.status;
-    error.quota = data?.quota;
-    throw error;
+    throw BackendAPI._mapHttpError(response, data);
   }
 
   async _readJSON(path, options = {}) {

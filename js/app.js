@@ -320,7 +320,7 @@ class App {
           return;
         }
         this.renderResult(outcome.resultData, params);
-        if (!this.directMode && this.user) {
+        if (!this.directMode && this.user && this.mode === WORKBENCH_MODE.LEGACY_BACKEND) {
           try {
             await backendApi.saveWork(buildSavedWorkPayload(this.currentModel, params, outcome.resultData, v => api.getMediaUrl(v)));
           } catch (err) { console.error('Failed to save work:', err.message); }
@@ -328,6 +328,7 @@ class App {
         Utils.showToast('生成成功！', 'success');
       });
     } catch (error) {
+      if (error?.name === 'AbortError' || error?.code === 'ABORT_ERR') return;
       const msg = error.message || '生成失败';
       if (!this.directMode && error.quota) this._ensureViewer().renderQuotaError(error);
       else this.renderError(msg);
