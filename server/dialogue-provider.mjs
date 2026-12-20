@@ -16,8 +16,13 @@ export class DialogueError extends Error {
   }
 }
 const invalid = message => { throw new DialogueError('invalid_request', message); };
-function freeze(value) {
-  if (value && typeof value === 'object') { for (const item of Object.values(value)) freeze(item); Object.freeze(value); }
+function freeze(value, visited = new WeakSet()) {
+  if (value && typeof value === 'object') {
+    if (visited.has(value)) return value;
+    visited.add(value);
+    for (const item of Object.values(value)) freeze(item, visited);
+    Object.freeze(value);
+  }
   return value;
 }
 function outcome(error, operationId) {

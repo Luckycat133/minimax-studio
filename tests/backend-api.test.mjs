@@ -260,3 +260,43 @@ test('a refresh response from an old session cannot overwrite or replay into a n
   assert.equal(values.get('auth_token'), 'fixture-second-access');
   assert.equal(values.get('refresh_token'), 'fixture-second-refresh');
 });
+
+test('dialogue provider error outcomes are deeply frozen and freeze guards cyclic/shared references', async () => {
+  const { createDialogueProvider } = await import('../server/dialogue-provider.mjs');
+  const provider = createDialogueProvider({
+    enabled: false,
+    entitlementConfirmed: false,
+    maxRequests: 1,
+    maxCharacters: 100
+  });
+  const disabledOutcome = await provider.generate({
+    operation_id: 'op-disabled-1',
+    text: 'hello',
+    voice_id: 'Moss-Audio',
+    model: 'speech-2.8-hd',
+    speed: 1,
+    pitch: 0,
+    emotion: '',
+    pronunciation: []
+  });
+  assert.equal(Object.isFrozen(disabledOutcome), true);
+  assert.equal(Object.isFrozen(disabledOutcome.body), true);
+  assert.equal(Object.isFrozen(disabledOutcome.body.error), true);
+  assert.throws(() => { disabledOutcome.body.error.message = 'mutated'; }, TypeError);
+
+  const providerSource = readFileSync(new URL('../server/dialogue-provider.mjs', import.meta.url), 'utf8');
+  const freezeMatch = providerSource.match(/function freeze\(value[\s\S]*?\n\}/);
+  assert.ok(freezeMatch, 'expected freeze helper in server/dialogue-provider.mjs');
+  const freezeFn = runInNewContext(`${freezeMatch[0]}; freeze;`, {}, { filename: 'freeze-guard' });
+
+  const shared = { count: 1 };
+  const cyclic = { name: 'root', shared };
+  cyclic.self = cyclic;
+  cyclic.sharedRef = shared;
+  const frozen = freezeFn(cyclic);
+  assert.strictEqual(frozen, cyclic);
+  assert.equal(Object.isFrozen(frozen), true);
+  assert.equal(Object.isFrozen(frozen.shared), true);
+  assert.throws(() => { frozen.shared.count = 2; }, TypeError);
+});
+
