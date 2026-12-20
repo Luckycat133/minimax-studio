@@ -38,8 +38,24 @@ export function isSameLoopbackOrigin(req, canonical, { checkSecFetchSite = true 
   return true;
 }
 
-import { DANGEROUS_KEYS, hasDangerousKey } from '../js/production-core.mjs';
-export { DANGEROUS_KEYS, hasDangerousKey };
+export const DANGEROUS_KEYS = Object.freeze(['__proto__', 'constructor', 'prototype']);
+const DANGEROUS_KEY_SET = new Set(DANGEROUS_KEYS);
+const MAX_DANGEROUS_KEY_DEPTH = 32;
+
+export function hasDangerousKey(value, ancestors = new Set(), depth = 0) {
+  if (!value || typeof value !== 'object') return false;
+  if (depth > MAX_DANGEROUS_KEY_DEPTH || ancestors.has(value)) return true;
+  ancestors.add(value);
+  try {
+    if (Array.isArray(value)) return value.some(item => hasDangerousKey(item, ancestors, depth + 1));
+    for (const key of Object.getOwnPropertyNames(value)) {
+      if (DANGEROUS_KEY_SET.has(key) || hasDangerousKey(value[key], ancestors, depth + 1)) return true;
+    }
+    return false;
+  } finally {
+    ancestors.delete(value);
+  }
+}
 
 export async function readBoundedJson(req, { maxBytes, onUnsupportedMedia, onTooLarge, onInvalidJson }) {
   if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type'] || '') || req.headers['content-encoding']) {

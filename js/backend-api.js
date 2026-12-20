@@ -152,10 +152,6 @@ class BackendAPI {
     this.user = null;
     if (typeof this.onSessionExpired === 'function') {
       this.onSessionExpired();
-    } else if (typeof globalThis.app !== 'undefined' && globalThis.app) {
-      globalThis.app.user = null;
-      globalThis.app.updateAuthUI?.(false);
-      globalThis.app.showAuthModal?.();
     }
   }
 

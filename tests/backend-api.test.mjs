@@ -237,7 +237,7 @@ test('concurrent expiry does not repeat an ambiguously failed refresh', async ()
   assert.equal(calls.length, 3);
   assert.equal(values.has('auth_token'), false);
   assert.equal(values.has('refresh_token'), false);
-  assert.deepEqual(authUI, [false, 'show-login']);
+  assert.deepEqual(authUI, []);
 });
 
 test('a refresh response from an old session cannot overwrite or replay into a new login', { timeout: 2000 }, async () => {
