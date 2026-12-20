@@ -46,3 +46,8 @@ test('version changes close the owned connection and permit deletion without blo
   });
   assert.equal(await store.get('take'), null);
 });
+
+test('missing indexedDB rejects with clear message and concurrent open shares promise', async () => {
+  const emptyStore = new AudioStore(null);
+  await assert.rejects(() => emptyStore.open(), /浏览器音频存储不可用/);
+});

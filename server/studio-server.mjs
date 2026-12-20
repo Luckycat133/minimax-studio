@@ -1,8 +1,8 @@
 // Controlled local multimodal workbench. This entry point never calls a provider.
 import http from 'node:http';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { readFile, realpath } from 'node:fs/promises';
+import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   LOOPBACK_HTTP_OPTIONS,
@@ -120,7 +120,19 @@ export function createStudioServer({ now = Date.now, delayMs = 300, rootDir = RO
         if (!download) return sendJson(res, 200, data);
         if (data.status !== 'completed' || !Object.hasOwn(media, op.modality)) return fail(res, 409, 'Download is not available.');
         const [name, type] = media[op.modality];
-        const bytes = await readFile(join(ROOT, 'server', 'fixtures', name));
+        const fixturesRoot = await realpath(resolve(rootDir, 'server', 'fixtures'));
+        const candidate = resolve(fixturesRoot, name);
+        let resolved;
+        try {
+          resolved = await realpath(candidate);
+        } catch (error) {
+          if (error?.code === 'ENOENT') return fail(res, 404, 'Not found.');
+          throw error;
+        }
+        if (resolved !== candidate || (!resolved.startsWith(fixturesRoot + sep) && resolved !== fixturesRoot)) {
+          return fail(res, 404, 'Not found.');
+        }
+        const bytes = await readFile(resolved);
         res.writeHead(200, { 'Content-Type': type, 'Content-Length': bytes.length });
         return res.end(bytes);
       }
@@ -134,7 +146,7 @@ export function createStudioServer({ now = Date.now, delayMs = 300, rootDir = RO
       res.end(req.method === 'HEAD' ? undefined : asset.content);
     } catch (error) {
       if (res.headersSent) return res.destroy();
-      fail(res, error.status || 500, error.status ? error.message : 'Controlled local service failed.');
+      fail(res, error.status || 500, error.status >= 400 && error.status < 500 ? error.message : 'Controlled local service failed.');
     }
   });
   attachBadRequestHandler(server);

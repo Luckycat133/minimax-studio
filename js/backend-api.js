@@ -77,10 +77,13 @@ class BackendAPI {
     if (!this.refreshToken) return false;
     if (!session.refresh) {
       session.refresh = this._refreshOnce(session).then(refreshed => {
-        // A failed refresh may have rotated the server token before losing
-        // its response. Keep its result until the session is invalidated.
-        if (refreshed) session.refresh = null;
+        // Clear failed refresh promises so transient failures do not pin stale state.
+        session.refresh = null;
         return refreshed;
+      }).catch(error => {
+        session.refresh = null;
+        console.warn('Token refresh failed:', error?.message || error);
+        return false;
       });
     }
     return session.refresh;

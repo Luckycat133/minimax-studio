@@ -108,6 +108,13 @@ class OfflineBuildTests(unittest.TestCase):
                         build_offline(Path(directory) / "out.html", root=fixture_root)
                     self.assertNotEqual(dialogue_html, "")
 
+    def test_existing_regular_file_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "offline.html"
+            target.write_text("existing", encoding="utf-8")
+            with self.assertRaises(FileExistsError):
+                build_offline(target)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -51,7 +51,16 @@ function buildSavedWorkPayload(modelId, params = {}, result = {}, resolveMediaUr
 function parseStoredWorkPayload(work) {
   if (!work || typeof work !== 'object') return { kind: 'unsupported' };
   if (work.work_type === 'image') {
-    const images = work.result_data ? JSON.parse(work.result_data) : [work.result_url];
+    let images;
+    if (work.result_data) {
+      try {
+        images = JSON.parse(work.result_data);
+      } catch {
+        images = work.result_url ? [work.result_url] : [];
+      }
+    } else {
+      images = work.result_url ? [work.result_url] : [];
+    }
     return {
       kind: 'image',
       result: { images, metadata: work.metadata || {} },
@@ -102,6 +111,12 @@ function normalizeImageSources(result, params = {}, resolveMediaUrl = () => null
   return images;
 }
 
+function resolveAudioMediaUrl(result = {}, getMediaUrl = () => null) {
+  const rawAudio = result.audio || result.audioHex;
+  const info = result.extraInfo || {};
+  return getMediaUrl(rawAudio) || getMediaUrl(result.audioUrl) || getMediaUrl(info.audio_url) || null;
+}
+
 function resolveAudioPlayback(result = {}, params = {}, {
   localStudio = false,
   verifiedAudio = null,
@@ -112,13 +127,14 @@ function resolveAudioPlayback(result = {}, params = {}, {
   if (localStudio && !verifiedAudio) throw new Error('本地音频未通过校验');
   const info = result.extraInfo || {};
   const rawAudio = result.audio || result.audioHex;
-  const mimeType = verifiedAudio
+  const rawMime = verifiedAudio
     ? 'audio/wav'
     : getMimeType(info.audio_format || params.audio_format || params.format);
+  const mimeType = typeof rawMime === 'string' && rawMime.startsWith('audio/') && rawMime.length > 'audio/'.length
+    ? rawMime
+    : 'audio/mpeg';
   const audioFormat = mimeType === 'audio/mpeg' ? 'mp3' : mimeType.slice('audio/'.length);
-  const remoteUrl = !verifiedAudio && (
-    getMediaUrl(rawAudio) || getMediaUrl(result.audioUrl) || getMediaUrl(info.audio_url)
-  );
+  const remoteUrl = !verifiedAudio && resolveAudioMediaUrl(result, getMediaUrl);
   const blob = remoteUrl ? null : (verifiedAudio || hexToBlob(rawAudio, mimeType));
   return {
     info,

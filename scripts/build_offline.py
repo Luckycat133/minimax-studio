@@ -56,6 +56,19 @@ def _replace_exact(text: str, old: str, new: str, label: str, *, allow_multiple:
     return text.replace(old, new) if allow_multiple else text.replace(old, new, 1)
 
 
+def _escape_inline_terminator(text: str, tag: str) -> str:
+    def _replace(match: re.Match[str]) -> str:
+        prefix = match.group(1).replace("<", "\\x3c")
+        return prefix + match.group(2)
+
+    return re.sub(
+        rf"(</{tag})(\s*[/ >])",
+        _replace,
+        text,
+        flags=re.IGNORECASE,
+    )
+
+
 def build_offline(destination: Path, root: Path = ROOT) -> None:
     html = (root / "dialogue.html").read_text(encoding="utf-8")
     css = "\n".join(
@@ -73,8 +86,8 @@ def build_offline(destination: Path, root: Path = ROOT) -> None:
         [(root / "js" / module).read_text(encoding="utf-8") for module in modules],
         (root / "js/dialogue.mjs").read_text(encoding="utf-8"),
     )
-    if "</script" in script.lower() or "</style" in css.lower():
-        raise ValueError("Unsafe inline terminator")
+    safe_css = _escape_inline_terminator(css, "style")
+    safe_script = _escape_inline_terminator(script, "script")
     html, stylesheet_count = re.subn(r'  <link rel="stylesheet"[^>]+>\n', "", html)
     if stylesheet_count < 1:
         raise ValueError("Missing required anchor in dialogue.html: stylesheet link")
@@ -82,13 +95,13 @@ def build_offline(destination: Path, root: Path = ROOT) -> None:
     html = _replace_exact(
         html,
         "script-src 'self'; style-src 'self'",
-        f"script-src 'sha256-{_csp_sha256(script)}'; style-src 'sha256-{_csp_sha256(css)}'",
+        f"script-src 'sha256-{_csp_sha256(safe_script)}'; style-src 'sha256-{_csp_sha256(safe_css)}'",
         "script-src/style-src CSP",
     )
     html = _replace_exact(
         html,
         '  <script type="module" src="js/dialogue.mjs"></script>',
-        f'<style>{css}</style>\n<script type="module">{script}</script>',
+        f'<style>{safe_css}</style>\n<script type="module">{safe_script}</script>',
         'script type="module" src="js/dialogue.mjs"',
     )
     html = _replace_exact(

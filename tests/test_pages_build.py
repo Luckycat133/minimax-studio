@@ -165,6 +165,13 @@ class PagesBuildTests(unittest.TestCase):
             server.server_close()
             worker.join()
 
+    def test_empty_source_fails_before_creating_output(self):
+        empty_source = Path(self.temporary.name) / "empty"
+        empty_source.mkdir()
+        with self.assertRaises(FileNotFoundError):
+            build_pages(empty_source, self.output)
+        self.assertFalse(self.output.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

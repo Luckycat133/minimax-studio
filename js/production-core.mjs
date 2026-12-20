@@ -235,12 +235,21 @@ export async function buildProductionExport(state,assets,options={}) {
     uniqueBytes += bytes.byteLength;
     if (uniqueBytes > MAX_UNIQUE_AUDIO_BYTES) fail('工作包独立录音超过 100 MiB，请拆分项目');
   }
-  assets=new Map([...assets].map(([id,bytes])=>{if(!(bytes instanceof Uint8Array))fail('音频缓存类型无效');return[id,new Uint8Array(bytes)];}));
+  const referencedAssets = new Set(state.takes.map(take => take.asset_id));
+  assets = new Map([...assets].filter(([id]) => referencedAssets.has(id)).map(([id, bytes]) => {
+    if (!(bytes instanceof Uint8Array)) fail('音频缓存类型无效');
+    return [id, new Uint8Array(bytes)];
+  }));
   const statuses = getProductionLineStates(state, assets);
   const missing=statuses.filter(item=>item.status!=='approved');
   if (options.approvedOnly!==false&&missing.length) fail(`无法最终交付：${missing.length} 条尚未通过当前版本审核（${missing.slice(0,5).map(item=>item.line.line_id).join('、')}）`);
-  const estimatedBytes=state.takes.reduce((sum,take)=>sum+(assets.has(take.asset_id)?take.byte_length:0),0)+statuses.reduce((sum,item)=>sum+(item.status==='approved'?item.take.byte_length:0),0);
-  if(estimatedBytes>128*1024*1024)fail('工作包音频超过 128 MiB，请拆分项目后导出');
+  const approvedAssets = new Set(statuses.filter(item => item.status === 'approved').map(item => item.take.asset_id));
+  const uniqueExportBytes = [...referencedAssets].reduce((sum, id) => {
+    const bytes = assets.get(id);
+    if (!bytes) return sum;
+    return sum + bytes.byteLength + (approvedAssets.has(id) ? bytes.byteLength : 0);
+  }, 0);
+  if (uniqueExportBytes > 128 * 1024 * 1024) fail('工作包音频超过 128 MiB，请拆分项目后导出');
   const files={},verified=new Set();
   for (const take of state.takes) {
     const bytes=assets.get(take.asset_id); if (!bytes) continue;
