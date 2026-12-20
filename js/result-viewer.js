@@ -56,12 +56,21 @@ class ResultViewer {
     if (this.resultContent) this.resultContent.style.display = 'block';
   }
 
+  _renderHtml(element, html) {
+    if (!element) return;
+    if (this.templates?.setContainerHtml) {
+      this.templates.setContainerHtml(element, html);
+    } else {
+      element.innerHTML = html;
+    }
+  }
+
   showEmpty() {
     this.revokeBlobUrls();
     if (this.resultEmpty) this.resultEmpty.style.display = 'flex';
     if (this.resultContent) {
       this.resultContent.style.display = 'none';
-      this.resultContent.innerHTML = '';
+      this._renderHtml(this.resultContent, '');
     }
   }
 
@@ -75,7 +84,7 @@ class ResultViewer {
 
   renderQuota(quota) {
     if (!quota || !this.quotaDisplay) return;
-    this.quotaDisplay.innerHTML = this.templates.quotaDisplay(quota);
+    this._renderHtml(this.quotaDisplay, this.templates.quotaDisplay(quota));
   }
 
   clearQuota() {
@@ -85,13 +94,13 @@ class ResultViewer {
   renderError(message) {
     this.revokeBlobUrls();
     this._showContentArea();
-    this.resultContent.innerHTML = this.templates.errorResult(message);
+    this._renderHtml(this.resultContent, this.templates.errorResult(message));
   }
 
   renderQuotaError(error) {
     this.revokeBlobUrls();
     this._showContentArea();
-    this.resultContent.innerHTML = this.templates.quotaErrorResult(error);
+    this._renderHtml(this.resultContent, this.templates.quotaErrorResult(error));
   }
 
   renderResult(modelType, result, params = {}, { localStudio = false, verifiedAudio = null } = {}) {
@@ -140,7 +149,7 @@ class ResultViewer {
       value => this.mediaApi.getMediaUrl(value)
     );
     this._showContentArea();
-    this.resultContent.innerHTML = this.templates.imageResult(images, result.metadata);
+    this._renderHtml(this.resultContent, this.templates.imageResult(images, result.metadata));
 
     this.resultContent.querySelectorAll('[data-lightbox-index]').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -160,12 +169,12 @@ class ResultViewer {
     });
     const audioSrc = resolved.remoteUrl || this.createBlobUrl(resolved.blob);
     this._showContentArea();
-    this.resultContent.innerHTML = this.templates.audioResult(
+    this._renderHtml(this.resultContent, this.templates.audioResult(
       resolved.audioFormat,
       modelType,
       resolved.info,
       resolved.openAsRemoteLink
-    );
+    ));
     this.resultContent.querySelector('.audio-download').href = audioSrc;
     const player = this.resultContent.querySelector('.audio-player');
     const playbackStatus = this.resultContent.querySelector('.audio-playback-status');
@@ -178,7 +187,7 @@ class ResultViewer {
   renderLyricsResult(result) {
     _GALLERY_HELPERS.validateLyricsPayload(result);
     this._showContentArea();
-    this.resultContent.innerHTML = this.templates.lyricsResult(result);
+    this._renderHtml(this.resultContent, this.templates.lyricsResult(result));
     this.lastLyricsResult = result;
 
     const sendBtn = this.resultContent.querySelector('#send-lyrics-to-music-btn');

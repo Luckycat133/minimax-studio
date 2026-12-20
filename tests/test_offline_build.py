@@ -88,6 +88,7 @@ class OfflineBuildTests(unittest.TestCase):
                     for rel in (
                         "dialogue.html",
                         "css/styles.css",
+                        "css/components.css",
                         "css/dialogue.css",
                         "js/dialogue.mjs",
                         "js/dialogue-core.mjs",

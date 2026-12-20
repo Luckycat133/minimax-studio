@@ -190,11 +190,20 @@ class WorksGalleryController {
     this.viewSeq++;
     modal?.classList.add('open');
     const worksContent = doc.getElementById('works-content');
+    const templates = this.templates || (typeof Templates !== 'undefined' ? Templates : null);
     if (this.isDirectMode()) {
-      worksContent.innerHTML = '<div class="works-empty"><span class="works-empty-icon">📁</span><p>直接模式下作品管理功能不可用</p><p style="color:var(--text-muted);font-size:13px;margin-top:8px;">登录账号后可保存并管理历史作品</p></div>';
+      if (templates?.setContainerHtml && templates?.directModeWorksMessage) {
+        templates.setContainerHtml(worksContent, templates.directModeWorksMessage());
+      } else {
+        worksContent.innerHTML = '<div class="works-empty"><span class="works-empty-icon">📁</span><p>直接模式下作品管理功能不可用</p><p style="color:var(--text-muted);font-size:13px;margin-top:8px;">登录账号后可保存并管理历史作品</p></div>';
+      }
       return;
     }
-    worksContent.innerHTML = '<div class="loading-spinner"></div><p>加载中...</p>';
+    if (templates?.setContainerHtml && templates?.loadingState) {
+      templates.setContainerHtml(worksContent, templates.loadingState('加载中...'));
+    } else {
+      worksContent.innerHTML = '<div class="loading-spinner"></div><p>加载中...</p>';
+    }
     try {
       const result = await this.getBackendApi().getWorks({ limit: 50 });
       if (seq !== this.loadSeq || !this.isLegacyMode()) return;
@@ -202,22 +211,46 @@ class WorksGalleryController {
       this.renderList();
     } catch (error) {
       if (seq !== this.loadSeq || !this.isLegacyMode()) return;
-      worksContent.innerHTML = `<div class="error-message">${this.sanitizeHtml(error.message)}</div>`;
+      if (templates?.setContainerHtml && templates?.inlineErrorMessage) {
+        templates.setContainerHtml(worksContent, templates.inlineErrorMessage(error.message));
+      } else {
+        worksContent.innerHTML = `<div class="error-message">${this.sanitizeHtml(error.message)}</div>`;
+      }
     }
   }
 
   renderList() {
     const doc = this.getDoc();
+    const activeId = doc.activeElement?.id || '';
+    const templates = this.templates || (typeof Templates !== 'undefined' ? Templates : null);
     if (!doc.getElementById('works-list')) {
-      doc.getElementById('works-content').innerHTML = this.templates.worksList([]);
+      const shellHtml = this.templates.worksList([]);
+      if (templates?.setContainerHtml) {
+        templates.setContainerHtml(doc.getElementById('works-content'), shellHtml);
+      } else {
+        doc.getElementById('works-content').innerHTML = shellHtml;
+      }
       doc.getElementById('works-type-filter')?.addEventListener('change', e => this.filter(e.target.value));
       doc.getElementById('works-search')?.addEventListener('input', e => this.search(e.target.value));
     }
-    doc.getElementById('works-type-filter').value = this.filterType;
-    doc.getElementById('works-search').value = this.searchQuery;
-    doc.getElementById('works-list').innerHTML = this.templates.worksItems(
+    const typeFilter = doc.getElementById('works-type-filter');
+    const searchInput = doc.getElementById('works-search');
+    if (typeFilter) typeFilter.value = this.filterType;
+    if (searchInput) searchInput.value = this.searchQuery;
+    const itemsHtml = this.templates.worksItems(
       filterWorksCollection(this.allWorks, { type: this.filterType, query: this.searchQuery })
     );
+    const listEl = doc.getElementById('works-list');
+    if (templates?.setContainerHtml) {
+      templates.setContainerHtml(listEl, itemsHtml);
+    } else {
+      listEl.innerHTML = itemsHtml;
+    }
+    if (activeId === 'works-search' && searchInput && doc.activeElement !== searchInput) {
+      searchInput.focus?.();
+    } else if (activeId === 'works-type-filter' && typeFilter && doc.activeElement !== typeFilter) {
+      typeFilter.focus?.();
+    }
   }
 
   filter(type) {

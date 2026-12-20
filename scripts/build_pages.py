@@ -18,6 +18,7 @@ PUBLIC_FILES = (
     "js/production-storage.mjs",
     "js/production-queue.mjs",
     "css/styles.css",
+    "css/components.css",
     "css/themes.css",
     "js/polyfills.js",
     "js/model-adapters.js",

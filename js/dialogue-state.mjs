@@ -119,6 +119,27 @@ export function summarizeCastRoles(project, cast) {
   });
 }
 
+const LINE_SCALAR_FIELDS = Object.freeze([
+  'line_id',
+  'character',
+  'text',
+  'emotion',
+  'direction',
+  'revision'
+]);
+
+const HISTORY_SCALAR_FIELDS = Object.freeze([
+  'revision',
+  'character',
+  'text',
+  'emotion',
+  'direction'
+]);
+
+function scalarFieldsEqual(a, b, fields) {
+  return fields.every(field => a[field] === b[field]);
+}
+
 function historyEntriesEqual(a, b) {
   const listA = Array.isArray(a) ? a : [];
   const listB = Array.isArray(b) ? b : [];
@@ -129,11 +150,7 @@ function historyEntriesEqual(a, b) {
     if (entryA === entryB) continue;
     if (!entryA || !entryB) return false;
     if (
-      entryA.revision !== entryB.revision ||
-      entryA.character !== entryB.character ||
-      entryA.text !== entryB.text ||
-      entryA.emotion !== entryB.emotion ||
-      entryA.direction !== entryB.direction ||
+      !scalarFieldsEqual(entryA, entryB, HISTORY_SCALAR_FIELDS) ||
       (entryA.checks ?? 0) !== (entryB.checks ?? 0)
     ) {
       return false;
@@ -146,12 +163,7 @@ function linesEqual(a, b) {
   if (a === b) return true;
   if (!a || !b) return false;
   return (
-    a.line_id === b.line_id &&
-    a.character === b.character &&
-    a.text === b.text &&
-    a.emotion === b.emotion &&
-    a.direction === b.direction &&
-    a.revision === b.revision &&
+    scalarFieldsEqual(a, b, LINE_SCALAR_FIELDS) &&
     (a.checks ?? 0) === (b.checks ?? 0) &&
     historyEntriesEqual(a.history, b.history)
   );

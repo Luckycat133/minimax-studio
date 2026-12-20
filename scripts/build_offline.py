@@ -58,7 +58,10 @@ def _replace_exact(text: str, old: str, new: str, label: str, *, allow_multiple:
 
 def build_offline(destination: Path, root: Path = ROOT) -> None:
     html = (root / "dialogue.html").read_text(encoding="utf-8")
-    css = "\n".join((root / path).read_text(encoding="utf-8") for path in ("css/styles.css", "css/dialogue.css"))
+    css = "\n".join(
+        (root / path).read_text(encoding="utf-8")
+        for path in ("css/styles.css", "css/components.css", "css/dialogue.css")
+    )
     modules = [
         "dialogue-core.mjs",
         "production-core.mjs",
