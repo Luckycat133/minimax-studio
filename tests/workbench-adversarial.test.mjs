@@ -11,12 +11,16 @@ import {
   hasUniqueHeader,
   isLoopbackHostValid,
   isSameLoopbackOrigin,
-  readBoundedJson
+  readBoundedJson,
+  DANGEROUS_KEYS as LOOPBACK_DANGEROUS_KEYS,
+  hasDangerousKey as loopbackHasDangerousKey
 } from '../server/loopback-http.mjs';
 
 import {
   parseProduction,
-  createProduction
+  createProduction,
+  DANGEROUS_KEYS,
+  hasDangerousKey
 } from '../js/production-core.mjs';
 import {
   restoreQueueRecords
@@ -351,6 +355,46 @@ test('session, gallery & studio-runner adversarial: fail-closed non-legacy isola
   await runner.cancel();
   assert.deepEqual(rendered, ['late ok']);
   assert.equal(remembered, null);
+});
+
+test('hasDangerousKey rejects deep nesting (>32) without RangeError and rejects cyclic references', () => {
+  assert.deepEqual(LOOPBACK_DANGEROUS_KEYS, DANGEROUS_KEYS);
+  assert.equal(loopbackHasDangerousKey, hasDangerousKey);
+
+  // Depth <= 32 clean object passes
+  let clean32 = { leaf: 'ok' };
+  for (let i = 0; i < 32; i++) clean32 = { next: clean32 };
+  assert.equal(hasDangerousKey(clean32), false);
+
+  // Depth > 32 object is rejected without RangeError
+  let deep33 = { leaf: 'ok' };
+  for (let i = 0; i < 33; i++) deep33 = { next: deep33 };
+  assert.doesNotThrow(() => assert.equal(hasDangerousKey(deep33), true));
+
+  // Very deep (>2000) object still rejects cleanly without RangeError
+  let deep2500 = { leaf: 'ok' };
+  for (let i = 0; i < 2500; i++) deep2500 = { next: deep2500 };
+  assert.doesNotThrow(() => assert.equal(hasDangerousKey(deep2500), true));
+
+  // Shared non-cyclic diamond object is allowed
+  const leaf = { a: 1 };
+  assert.equal(hasDangerousKey({ x: leaf, y: leaf }), false);
+
+  // Cyclic object reference is rejected
+  const cyclic = { name: 'loop' };
+  cyclic.self = cyclic;
+  assert.equal(hasDangerousKey(cyclic), true);
+  assert.equal(loopbackHasDangerousKey(cyclic), true);
+
+  // Cyclic array reference is rejected
+  const arr = [];
+  arr.push(arr);
+  assert.equal(hasDangerousKey(arr), true);
+
+  // Dangerous keys at root and nested are rejected
+  assert.equal(hasDangerousKey(JSON.parse('{"__proto__":{}}')), true);
+  assert.equal(hasDangerousKey({ nested: { constructor: {} } }), true);
+  assert.equal(hasDangerousKey({ nested: { prototype: {} } }), true);
 });
 
 test('loopback-http & offline bundle adversarial: duplicate headers, non-UTF8 JSON, and JSDOM execution of built offline HTML', async t => {

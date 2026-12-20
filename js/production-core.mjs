@@ -12,16 +12,22 @@ export const MAX_ARCHIVE_BYTES = 130 * 1024 * 1024;
 const MAX_UNIQUE_AUDIO_BYTES = 100 * 1024 * 1024;
 const fail = message => { throw new Error(message); };
 const clone = value => JSON.parse(JSON.stringify(value));
-const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-export function hasDangerousKey(value, seen = new WeakSet()) {
+export const DANGEROUS_KEYS = Object.freeze(['__proto__', 'constructor', 'prototype']);
+const DANGEROUS_KEY_SET = new Set(DANGEROUS_KEYS);
+const MAX_DANGEROUS_KEY_DEPTH = 32;
+export function hasDangerousKey(value, ancestors = new Set(), depth = 0) {
   if (!value || typeof value !== 'object') return false;
-  if (seen.has(value)) return false;
-  seen.add(value);
-  if (Array.isArray(value)) return value.some(item => hasDangerousKey(item, seen));
-  for (const key of Object.getOwnPropertyNames(value)) {
-    if (DANGEROUS_KEYS.has(key) || hasDangerousKey(value[key], seen)) return true;
+  if (depth > MAX_DANGEROUS_KEY_DEPTH || ancestors.has(value)) return true;
+  ancestors.add(value);
+  try {
+    if (Array.isArray(value)) return value.some(item => hasDangerousKey(item, ancestors, depth + 1));
+    for (const key of Object.getOwnPropertyNames(value)) {
+      if (DANGEROUS_KEY_SET.has(key) || hasDangerousKey(value[key], ancestors, depth + 1)) return true;
+    }
+    return false;
+  } finally {
+    ancestors.delete(value);
   }
-  return false;
 }
 const freshCast = character => ({ character, voice_id:'', model:'speech-2.8-turbo', speed:1, pitch:0, emotion:'', pronunciation:[] });
 function normalizeCast(value) {
