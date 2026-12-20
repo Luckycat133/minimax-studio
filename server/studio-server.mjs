@@ -75,8 +75,11 @@ export function createStudioServer({ now = Date.now, delayMs = 300, rootDir = RO
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     try {
       if (!isLoopbackHostValid(req, canonical) || (req.headers.origin !== undefined && !validOrigin(req))) return fail(res, 403, 'Forbidden origin or host.');
-      const path = req.url;
-      if (typeof path !== 'string' || !path.startsWith('/') || /[\\\u0000-\u001f]/.test(path) || path.includes('#')) return fail(res, 404, 'Not found.');
+      const rawUrl = req.url;
+      if (typeof rawUrl !== 'string' || !rawUrl.startsWith('/') || /[\\\u0000-\u001f]/.test(rawUrl) || rawUrl.includes('#')) return fail(res, 404, 'Not found.');
+      const queryIdx = rawUrl.indexOf('?');
+      const path = queryIdx < 0 ? rawUrl : rawUrl.slice(0, queryIdx);
+      if (path.includes('%') || path.includes('..')) return fail(res, 404, 'Not found.');
       if (path === '/api/health' && req.method === 'GET') return sendJson(res, 200, { service: 'minimax-studio-local', status: 'ok', mode: 'fixture', version: 1 });
       if (path === '/api/studio/operations' && req.method === 'POST') {
         if (!validOrigin(req)) return fail(res, 403, 'Generation requires same-origin access.');
@@ -136,6 +139,7 @@ export function createStudioServer({ now = Date.now, delayMs = 300, rootDir = RO
         res.writeHead(200, { 'Content-Type': type, 'Content-Length': bytes.length });
         return res.end(bytes);
       }
+      if (queryIdx >= 0) return fail(res, 404, 'Not found.');
       if (!['GET', 'HEAD'].includes(req.method)) return fail(res, 405, 'Method not allowed.');
       if (path.includes('?') || path.includes('%') || path.includes('..')) return fail(res, 404, 'Not found.');
       const relative = path === '/' ? 'index.html' : path.slice(1);
