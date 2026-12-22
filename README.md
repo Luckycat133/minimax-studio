@@ -113,7 +113,7 @@ Reconciled main `e061f760ec5218d9c0985572c4c242559f4b31d7` with voice candidate
 - the recording workflow and guarded local service have synthetic-only tests that never consume quota;
 - the legacy live text/image/video/speech/music flows remain unverified.
 
-The [repository audit](REPOSITORY_AUDIT.md) documents the resolved reproducibility
+The [repository audit](docs/archive/repository-audit.md) documents the resolved reproducibility
 gates and remaining legacy auth/works backend boundaries. The controlled multimodal
 entry point does not claim to restore that service or validate live provider model contracts.
 
@@ -160,7 +160,7 @@ The controlled localhost server and fixtures are not published to Pages.
 ## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md) for version history and the
-[repository audit](REPOSITORY_AUDIT.md) for resolved and remaining findings.
+[repository audit](docs/archive/repository-audit.md) for resolved and remaining findings.
 
 ## License
 

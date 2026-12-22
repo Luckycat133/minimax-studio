@@ -100,7 +100,7 @@ at `0.1.0`.
 
 ### Added
 - **Security automation**: Added `.github/dependabot.yml` with monthly grouped updates (`f694cf2`, `7dd36bf`) and `.github/workflows/codeql.yml` targeting `javascript-typescript` (`71bb0d9`, `7401eee`).
-- **Project documentation & audit**: Added `README.md` (`6854c9f`) and documented reproducibility and backend-source blockers in `REPOSITORY_AUDIT.md` (`a590119`).
+- **Project documentation & audit**: Added `README.md` (`6854c9f`) and documented reproducibility and backend-source blockers in `docs/archive/repository-audit.md` (`a590119`).
 
 ### Changed
 - **GitHub Actions updates (#4–#8)**: Bumped `github/codeql-action`, `actions/deploy-pages`, `actions/upload-pages-artifact`, `actions/configure-pages`, and `actions/checkout` (`2af7593`–`8f34d21`).
@@ -112,7 +112,7 @@ at `0.1.0`.
 
 ### Added
 - **Project-level agent skills (#1)**: Added `puppeteer-automation` skill across `.agents/skills/`, `.claude/skills/`, and `.codex/skills/` with `skills-lock.json` (`a5fefd9`, `856276f`).
-- **Browser test report**: Added `BROWSER_TEST_REPORT.md` (`f534dbd`).
+- **Browser test report**: Added `docs/archive/browser-test-report.md` (`f534dbd`).
 
 ### Changed
 - **Workspace updates**: Updated `js/app.js` and synced local workspace branches (`94255b4`, `2bd49b8`, `b9a7619`).
