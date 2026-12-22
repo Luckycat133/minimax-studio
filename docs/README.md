@@ -13,4 +13,5 @@ Navigation index for all documentation in `docs/`. For project overview, scripts
 - [README.md](../README.md) — Workspace setup, scripts, Direct Mode warnings, and Pages boundary
 - [OFFLINE_WORKFLOW.md](../OFFLINE_WORKFLOW.md) — Standalone offline voice-workspace workflow instructions
 - [REPOSITORY_AUDIT.md](archive/repository-audit.md) — Historical repository audit context
+- [BROWSER_TEST_REPORT.md](archive/browser-test-report.md) — Historical browser test report
 - [CHANGELOG.md](../CHANGELOG.md) — Version history
