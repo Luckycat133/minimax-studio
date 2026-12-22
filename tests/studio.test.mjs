@@ -368,3 +368,41 @@ test('studio server recovers after failed start and rejects prototype-polluting 
   });
   assert.equal(rawNested, 400);
 });
+
+test('studio server enforces operation capacity, idempotency conflict, query stripping, and concurrent POSTs', async t => {
+  let now = 1000;
+  const server = createStudioServer({ now: () => now, delayMs: 0 });
+  const origin = await server.start(0);
+  t.after(() => server.close());
+
+  const postOp = (opId, prompt = 'hello') => fetch(`${origin}/api/studio/operations`, {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: opId, modality: 'image', params: { prompt } })
+  });
+
+  const firstId = id(201);
+  const first = await postOp(firstId, 'alpha');
+  assert.equal(first.status, 202);
+  const replay = await postOp(firstId, 'alpha');
+  assert.equal(replay.status, 200);
+  const conflict = await postOp(firstId, 'beta');
+  assert.equal(conflict.status, 409);
+
+  const healthWithQuery = await fetch(`${origin}/api/health?probe=1`);
+  assert.equal(healthWithQuery.status, 200);
+  const assetWithQuery = await fetch(`${origin}/js/utils.js?v=1`);
+  assert.equal(assetWithQuery.status, 404);
+
+  const batch = await Promise.all(
+    Array.from({ length: 127 }, (_, idx) => postOp(id(300 + idx), `p-${idx}`))
+  );
+  assert.ok(batch.every(r => r.status === 202));
+
+  const overflow = await postOp(id(999), 'overflow');
+  assert.equal(overflow.status, 429);
+
+  now += 30 * 60 * 1000;
+  const afterExpiry = await postOp(id(999), 'after-expiry');
+  assert.equal(afterExpiry.status, 202);
+});

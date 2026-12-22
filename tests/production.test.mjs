@@ -280,3 +280,28 @@ test('review cannot make a previously restorable draft too large to reopen', asy
     assert.equal(parseProduction(JSON.stringify(reviewed)).takes[0].review,decision);
   }
 });
+
+test('production-core concurrent attachTake preserves distinct take numbers and validates WAV limits', async () => {
+  let current = cast(one());
+  const wavBytes = testWav();
+  const [a, b, c] = await Promise.all([
+    attachTake(current, 'L1', wavBytes, { getState: () => current }),
+    attachTake(current, 'L1', wavBytes, { getState: () => current }),
+    attachTake(current, 'L1', wavBytes, { getState: () => current })
+  ]);
+  const s1 = await attachTake(current, 'L1', wavBytes, { getState: () => current });
+  current = s1.state;
+  const s2 = await attachTake(current, 'L1', wavBytes, { getState: () => current });
+  current = s2.state;
+  const s3 = await attachTake(current, 'L1', wavBytes, { getState: () => current });
+  const numbers = [s1.take.take_id, s2.take.take_id, s3.take.take_id].map(tid => tid.slice(-4));
+  assert.deepEqual(numbers, ['0001', '0002', '0003']);
+  assert.equal(a.take.take_id, 'L1__r0001__t0001');
+  assert.equal(b.take.take_id, 'L1__r0001__t0001');
+  assert.equal(c.take.take_id, 'L1__r0001__t0001');
+
+  const emptyData = wavBytes.slice(0, 44);
+  new DataView(emptyData.buffer).setUint32(4, 36, true);
+  new DataView(emptyData.buffer).setUint32(40, 0, true);
+  assert.throws(() => validateWav(emptyData), /唯一有效音频区块/);
+});
