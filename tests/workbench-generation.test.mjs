@@ -1,15 +1,24 @@
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { createStudioServer } from '../server/studio-server.mjs';
 import { createDialogueServer } from '../server/dialogue-server.mjs';
+import {
+  hasUniqueHeader,
+  isLoopbackHostValid,
+  readSafeStaticFile,
+  listenLoopback,
+  closeLoopback
+} from '../server/loopback-http.mjs';
 
 const require = createRequire(import.meta.url);
 const {
   runWorkbenchGeneration,
   sanitizeGenerationErrorMessage
 } = require('../js/workbench-generation.js');
+const { MiniMaxAPI } = require('../js/api.js');
 
 function fixture(overrides = {}) {
   const state = {
@@ -186,6 +195,93 @@ test('drops stale in-flight completion on mid-flight model/mode switch and redac
     sanitizeGenerationErrorMessage('token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJlX3Rva2Vu failed'),
     'token [REDACTED] failed'
   );
+});
+
+test('MiniMaxAPI enforces baseUrl rules, separates caller AbortSignal from timeout, and redacts upstream errors', async t => {
+  const client = new MiniMaxAPI();
+  client.setApiKey('  test-key-123  ');
+  assert.equal(client.getApiKey(), 'test-key-123');
+
+  for (const invalidUrl of ['', 'ftp://example.com', 'javascript:alert(1)', 'https://user:pass@example.com', 'https://example.com/v1?x=1']) {
+    assert.throws(() => client.setBaseUrl(invalidUrl), /无效的 API 地址/);
+  }
+  client.setBaseUrl('https://api.minimaxi.com///');
+  assert.equal(client.baseUrl, 'https://api.minimaxi.com');
+  assert.equal(client.getMediaUrl('https://cdn.example.com/a.mp3'), 'https://cdn.example.com/a.mp3');
+  assert.equal(client.getMediaUrl('https://user:secret@cdn.example.com/a.mp3'), null);
+  assert.equal(client.getMediaUrl('http://cdn.example.com/a.mp3'), null);
+  assert.equal(client.getMediaUrl('/local/file.mp3'), null);
+
+  const server = http.createServer((req, res) => {
+    if (req.url === '/slow') {
+      const timer = setTimeout(() => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end('{}');
+      }, 250);
+      timer.unref?.();
+      return;
+    }
+    res.writeHead(401, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      base_resp: { status_msg: 'Rejected Bearer secret_live_key_987654321 and sk-live-abcdef1234567890' }
+    }));
+  });
+  let port;
+  try {
+    port = await listenLoopback(server, 0);
+  } catch (error) {
+    if (error.code === 'EPERM' || error.code === 'EACCES') {
+      t.skip('Environment does not permit loopback listening.');
+      return;
+    }
+    throw error;
+  }
+  t.after(() => closeLoopback(server, { closeIdle: true }));
+
+  client.setBaseUrl(`http://127.0.0.1:${port}`);
+  await assert.rejects(
+    () => client.request('/leak', {}),
+    err => err.message === 'Rejected Bearer [REDACTED] and [REDACTED]'
+  );
+
+  const callerAbort = new AbortController();
+  const abortTimer = setTimeout(() => callerAbort.abort(), 20);
+  abortTimer.unref?.();
+  await assert.rejects(
+    () => client.request('/slow', {}, { signal: callerAbort.signal, timeout: 5000 }),
+    err => err.name === 'AbortError'
+  );
+
+  await assert.rejects(
+    () => client.request('/slow', {}, { timeout: 25 }),
+    /请求超时，生成结果未知/
+  );
+});
+
+test('loopback-http guards fail closed on malformed headers/paths and clean up failed listen listeners', async t => {
+  assert.equal(hasUniqueHeader({}, 'host'), false);
+  assert.equal(isLoopbackHostValid({ rawHeaders: ['Host', '127.0.0.1:1'], headers: { host: '127.0.0.1:1' } }, '127.0.0.1:1'), false);
+  assert.equal(await readSafeStaticFile('.', 'js\\api.js'), null);
+  assert.equal(await readSafeStaticFile('.', 'js/api.js\0'), null);
+
+  const occupied = http.createServer();
+  let port;
+  try {
+    port = await listenLoopback(occupied, 0);
+  } catch (error) {
+    if (error.code === 'EPERM' || error.code === 'EACCES') {
+      t.skip('Environment does not permit loopback listening.');
+      return;
+    }
+    throw error;
+  }
+  t.after(() => closeLoopback(occupied, { closeIdle: true }));
+
+  const contender = http.createServer();
+  t.after(() => closeLoopback(contender, { closeIdle: true }));
+  await assert.rejects(() => listenLoopback(contender, port));
+  assert.equal(contender.listenerCount('listening'), 0);
+  assert.equal(contender.listenerCount('error'), 0);
 });
 
 test('controlled loopback servers serve generation module and extracted components.css stylesheet', async t => {

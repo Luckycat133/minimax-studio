@@ -1,6 +1,9 @@
 // Shared loopback-only HTTP security guards, bounded JSON reader, and symlink-safe static asset loader.
 import { lstat, readFile, realpath } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
+import { DANGEROUS_KEYS, hasDangerousKey } from '../js/production-core.mjs';
+
+export { DANGEROUS_KEYS, hasDangerousKey };
 
 export const LOOPBACK_HTTP_OPTIONS = Object.freeze({
   maxHeaderSize: 8192,
@@ -19,27 +22,28 @@ export function sendJson(res, status, body) {
 }
 
 export function hasUniqueHeader(req, headerName) {
+  if (!Array.isArray(req?.rawHeaders) || typeof headerName !== 'string') return false;
   const target = headerName.toLowerCase();
-  return req.rawHeaders.filter((value, index) => index % 2 === 0 && value.toLowerCase() === target).length === 1;
+  return req.rawHeaders.filter((value, index) => (
+    index % 2 === 0 && typeof value === 'string' && value.toLowerCase() === target
+  )).length === 1;
 }
 
 export function isLoopbackHostValid(req, canonical, { allowIpv4Mapped = false } = {}) {
-  if (!hasUniqueHeader(req, 'host') || req.headers.host !== canonical) return false;
+  if (!hasUniqueHeader(req, 'host') || req?.headers?.host !== canonical) return false;
+  const remoteAddress = req?.socket?.remoteAddress;
   return allowIpv4Mapped
-    ? ['127.0.0.1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress)
-    : req.socket.remoteAddress === '127.0.0.1';
+    ? ['127.0.0.1', '::ffff:127.0.0.1'].includes(remoteAddress)
+    : remoteAddress === '127.0.0.1';
 }
 
 export function isSameLoopbackOrigin(req, canonical, { checkSecFetchSite = true } = {}) {
-  if (!hasUniqueHeader(req, 'origin') || req.headers.origin !== `http://${canonical}`) return false;
+  if (!hasUniqueHeader(req, 'origin') || req?.headers?.origin !== `http://${canonical}`) return false;
   if (checkSecFetchSite && req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') {
     return false;
   }
   return true;
 }
-
-import { DANGEROUS_KEYS, hasDangerousKey } from '../js/production-core.mjs';
-export { DANGEROUS_KEYS, hasDangerousKey };
 
 export async function readBoundedJson(req, { maxBytes, onUnsupportedMedia, onTooLarge, onInvalidJson }) {
   if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type'] || '') || req.headers['content-encoding']) {
@@ -86,13 +90,20 @@ export function staticMimeType(relative) {
 
 export async function readSafeStaticFile(rootDir, relative, { maxBytes = Infinity, rethrowUnexpected = false } = {}) {
   try {
-    const segments = String(relative).split('/');
+    if (typeof relative !== 'string' || relative.includes('\\') || relative.includes('\0')) return null;
+    const segments = relative.split('/');
     if (!segments.length || segments.some(seg => !seg || seg === '.' || seg === '..')) return null;
     const base = await realpath(rootDir);
     const candidate = join(base, relative);
     const resolved = await realpath(candidate);
     const stats = await lstat(candidate);
-    if (resolved !== candidate || !stats.isFile() || stats.isSymbolicLink() || stats.size > maxBytes) {
+    if (
+      resolved !== candidate
+      || (resolved !== base && !resolved.startsWith(base + sep))
+      || !stats.isFile()
+      || stats.isSymbolicLink()
+      || stats.size > maxBytes
+    ) {
       return null;
     }
     const content = await readFile(resolved);
@@ -115,11 +126,17 @@ export async function listenLoopback(server, port) {
     throw new Error('Invalid port or service already started.');
   }
   await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(port, '127.0.0.1', () => {
-      server.off('error', reject);
+    const onError = (error) => {
+      server.off('listening', onListening);
+      reject(error);
+    };
+    const onListening = () => {
+      server.off('error', onError);
       resolve();
-    });
+    };
+    server.once('error', onError);
+    server.once('listening', onListening);
+    server.listen(port, '127.0.0.1');
   });
   return server.address().port;
 }
