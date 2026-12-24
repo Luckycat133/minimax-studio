@@ -281,61 +281,36 @@ class App {
     return true;
   }
 
-  async handleGenerate() {
-    if (!this.modeReady || (!this.backendReady && !this.directMode) || this._cancellingStudio || this.isGenerating || !isModelSupported(this.currentModel, Boolean(this.localStudio))) return;
-    if (!this.user && !this.localStudio) {
-      if (this.directMode) this.showApiKeyModal();
-      else this.showAuthModal();
-      return;
-    }
-
-    const params = this.getParams();
-    const validation = validateGenerationParams(this.currentModel, params, { uploadedImageData: this.uploadedImageData });
-    if (!validation.valid) { Utils.showToast(validation.message, 'warning'); return; }
-
-    if (this.studioRunner) {
-      await this.studioRunner.start(this.currentModel, params);
-      return;
-    }
-
-    this.isGenerating = true;
-    try {
-      await runWithLoadingOverlay({
+  handleGenerate() {
+    return runWorkbenchGeneration({
+      getState: () => ({
+        modeReady: this.modeReady, backendReady: this.backendReady, directMode: this.directMode,
+        isLegacyBackend: this.mode === WORKBENCH_MODE.LEGACY_BACKEND,
+        cancellingStudio: this._cancellingStudio, isGenerating: this.isGenerating,
+        currentModel: this.currentModel, localStudio: this.localStudio,
+        user: this.user, studioRunner: this.studioRunner
+      }),
+      isModelSupported,
+      getParams: () => this.getParams(),
+      getUploadedImageData: () => this.uploadedImageData,
+      validateGenerationParams,
+      onShowApiKeyModal: () => this.showApiKeyModal(),
+      onShowAuthModal: () => this.showAuthModal(),
+      onSetGenerating: active => { this.isGenerating = active; },
+      withOverlay: action => runWithLoadingOverlay({
         workspaceEl: document.querySelector('.workspace'),
         generateBtn: this.generateBtn,
         utils: Utils,
         progressText: Templates.generationProgress(this.currentModel)
-      }, async () => {
-        const outcome = await dispatchModelGeneration({
-          directMode: this.directMode,
-          modelId: this.currentModel,
-          params,
-          directApi: api,
-          legacyBackendApi: backendApi
-        });
-        if (!this.directMode) await this.loadQuota();
-        if (!outcome.succeeded) {
-          this.renderError(outcome.errorMessage);
-          Utils.showToast(outcome.errorMessage, 'error');
-          return;
-        }
-        this.renderResult(outcome.resultData, params);
-        if (!this.directMode && this.user && this.mode === WORKBENCH_MODE.LEGACY_BACKEND) {
-          try {
-            await backendApi.saveWork(buildSavedWorkPayload(this.currentModel, params, outcome.resultData, v => api.getMediaUrl(v)));
-          } catch (err) { console.error('Failed to save work:', err.message); }
-        }
-        Utils.showToast('生成成功！', 'success');
-      });
-    } catch (error) {
-      if (error?.name === 'AbortError' || error?.code === 'ABORT_ERR') return;
-      const msg = error.message || '生成失败';
-      if (!this.directMode && error.quota) this._ensureViewer().renderQuotaError(error);
-      else this.renderError(msg);
-      Utils.showToast(msg, 'error');
-    } finally {
-      this.isGenerating = false;
-    }
+      }, action),
+      dispatch: options => dispatchModelGeneration({ ...options, directApi: api, legacyBackendApi: backendApi }),
+      onLoadQuota: () => this.loadQuota(),
+      onRenderResult: (result, params) => this.renderResult(result, params),
+      onRenderError: message => this.renderError(message),
+      onRenderQuotaError: error => this._ensureViewer().renderQuotaError(error),
+      onSaveWork: (model, params, result) => backendApi.saveWork(buildSavedWorkPayload(model, params, result, v => api.getMediaUrl(v))),
+      onToast: (msg, type) => Utils.showToast(msg, type)
+    });
   }
 
   // Delegated session, gallery, config, result, and studio entrypoints (retaining Issue #2 & test contracts)

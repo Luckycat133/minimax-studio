@@ -33,6 +33,7 @@ PUBLIC_FILES = (
     "js/config-panel.js",
     "js/result-viewer.js",
     "js/studio-runner.js",
+    "js/workbench-generation.js",
     "js/app.js",
 )
 

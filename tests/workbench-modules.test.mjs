@@ -242,6 +242,7 @@ test('index.html script chain boots cleanly in jsdom across Unavailable, Control
     'js/config-panel.js',
     'js/result-viewer.js',
     'js/studio-runner.js',
+    'js/workbench-generation.js',
     'js/app.js'
   ]);
   const combinedScript = scriptPaths
