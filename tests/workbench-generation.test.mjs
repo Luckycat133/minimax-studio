@@ -92,7 +92,8 @@ test('generation entrypoint prompts unavailable session before validation and do
   await direct.run();
   assert.deepEqual(legacy.events, ['auth']);
   assert.deepEqual(direct.events, ['key']);
-  const invalid = fixture();\n  invalid.deps.validateGenerationParams = () => ({ valid: false, message: 'fill prompt' });
+  const invalid = fixture();
+  invalid.deps.validateGenerationParams = () => ({ valid: false, message: 'fill prompt' });
   await invalid.run();
   assert.deepEqual(invalid.events, ['params', ['toast', 'fill prompt', 'warning']]);
 });
