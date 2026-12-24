@@ -6,7 +6,10 @@ import { createStudioServer } from '../server/studio-server.mjs';
 import { createDialogueServer } from '../server/dialogue-server.mjs';
 
 const require = createRequire(import.meta.url);
-const { runWorkbenchGeneration } = require('../js/workbench-generation.js');
+const {
+  runWorkbenchGeneration,
+  sanitizeGenerationErrorMessage
+} = require('../js/workbench-generation.js');
 
 function fixture(overrides = {}) {
   const state = {
@@ -38,8 +41,8 @@ function fixture(overrides = {}) {
     },
     dispatch: async options => {
       assert.equal(options.params, params);
-      assert.equal(options.modelId, state.currentModel);
-      assert.equal(options.directMode, state.directMode);
+      assert.equal(options.modelId, 'image');
+      assert.equal(options.directMode, Boolean(overrides.directMode));
       events.push('dispatch');
       return { succeeded: true, resultData: result };
     },
@@ -52,7 +55,7 @@ function fixture(overrides = {}) {
     onRenderError: msg => events.push(['error', msg]),
     onRenderQuotaError: error => events.push(['quotaError', error.message]),
     onSaveWork: async (model, input, output) => {
-      assert.equal(model, state.currentModel);
+      assert.equal(model, 'image');
       assert.equal(input, params);
       assert.equal(output, result);
       events.push('save');
@@ -143,11 +146,14 @@ test('normal dispatch failure, quota error, and AbortError handle states cleanly
   assert.equal(aborted.state.isGenerating, false);
 });
 
-test('ordinary work save failure does not erase rendered result, and state is read after dispatch', async t => {
+test('ordinary work save or quota-refresh failure does not erase rendered result, and state is read after dispatch', async t => {
   const f = fixture();
   const errorLog = t.mock.method(console, 'error', () => {});
+  const warnLog = t.mock.method(console, 'warn', () => {});
+  f.deps.onLoadQuota = async () => { throw new Error('quota endpoint timeout'); };
   f.deps.onSaveWork = async () => { throw new Error('fixture save failed'); };
   await f.run();
+  assert.equal(warnLog.mock.callCount(), 1);
   assert.equal(errorLog.mock.callCount(), 1);
   assert.deepEqual(f.events.slice(-4), ['result', ['toast', '生成成功！', 'success'], 'overlay close', ['busy', false]]);
   const sessionEnded = fixture();
@@ -155,6 +161,31 @@ test('ordinary work save failure does not erase rendered result, and state is re
   await sessionEnded.run();
   assert.ok(sessionEnded.events.includes('result'));
   assert.ok(!sessionEnded.events.includes('save'));
+});
+
+test('drops stale in-flight completion on mid-flight model/mode switch and redacts bearer/API tokens from errors', async () => {
+  const switchedModel = fixture();
+  switchedModel.deps.dispatch = async () => {
+    switchedModel.state.currentModel = 'speech';
+    return { succeeded: true, resultData: { images: ['stale.png'] } };
+  };
+  await switchedModel.run();
+  assert.ok(!switchedModel.events.includes('result'));
+  assert.ok(!switchedModel.events.includes('save'));
+  assert.equal(switchedModel.state.isGenerating, false);
+
+  const leaked = fixture({ backendReady: false, directMode: true });
+  leaked.deps.dispatch = async () => ({
+    succeeded: false,
+    errorMessage: 'Upstream rejected Bearer secret_live_token_123456 and sk-live-abcdef1234567890'
+  });
+  await leaked.run();
+  const errEvent = leaked.events.find(e => Array.isArray(e) && e[0] === 'error');
+  assert.equal(errEvent[1], 'Upstream rejected Bearer [REDACTED] and [REDACTED]');
+  assert.equal(
+    sanitizeGenerationErrorMessage('token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJlX3Rva2Vu failed'),
+    'token [REDACTED] failed'
+  );
 });
 
 test('controlled loopback servers serve generation module and extracted components.css stylesheet', async t => {
