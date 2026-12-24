@@ -1,19 +1,18 @@
-const API_CREDENTIAL_REDACT_RE = /\b(?:Bearer\s+[A-Za-z0-9._~+/=-]{8,}|sk-[A-Za-z0-9_-]{12,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}(?:\.[A-Za-z0-9_-]{10,})?)\b/gi;
-
-function redactApiCredentials(text) {
-  if (typeof text !== 'string' || !text) return text;
-  return text.replace(API_CREDENTIAL_REDACT_RE, match => (
-    /^bearer\s+/i.test(match) ? 'Bearer [REDACTED]' : '[REDACTED]'
-  ));
-}
-
-function createAbortError(cause) {
-  const err = new Error('请求已取消', cause ? { cause } : undefined);
-  err.name = 'AbortError';
-  return err;
-}
-
 class MiniMaxAPI {
+  static _redactCredentials(text) {
+    if (typeof text !== 'string' || !text) return text;
+    return text.replace(
+      /\b(?:Bearer\s+[A-Za-z0-9._~+/=-]{8,}|sk-[A-Za-z0-9_-]{12,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}(?:\.[A-Za-z0-9_-]{10,})?)\b/gi,
+      match => (/^bearer\s+/i.test(match) ? 'Bearer [REDACTED]' : '[REDACTED]')
+    );
+  }
+
+  static _createAbortError(cause) {
+    const err = new Error('请求已取消', cause ? { cause } : undefined);
+    err.name = 'AbortError';
+    return err;
+  }
+
   constructor() {
     this.baseUrl = 'https://api.minimaxi.com';
     this.apiKey = '';
@@ -50,7 +49,7 @@ class MiniMaxAPI {
     }
     const externalSignal = options.signal;
     if (externalSignal?.aborted) {
-      throw createAbortError(externalSignal.reason);
+      throw MiniMaxAPI._createAbortError(externalSignal.reason);
     }
 
     const controller = new AbortController();
@@ -89,7 +88,7 @@ class MiniMaxAPI {
         } catch {
           // Non-JSON upstream error payload falls back to HTTP status label.
         }
-        throw new Error(redactApiCredentials(String(errorMsg)));
+        throw new Error(MiniMaxAPI._redactCredentials(String(errorMsg)));
       }
 
       const data = await response.json().catch(error => {
@@ -106,10 +105,10 @@ class MiniMaxAPI {
       }
       if (externalSignal?.aborted || error?.name === 'AbortError' || error?.code === 'ABORT_ERR') {
         if (error?.name === 'AbortError') throw error;
-        throw createAbortError(error);
+        throw MiniMaxAPI._createAbortError(error);
       }
       if (error instanceof Error && typeof error.message === 'string') {
-        const sanitized = redactApiCredentials(error.message);
+        const sanitized = MiniMaxAPI._redactCredentials(error.message);
         if (sanitized !== error.message) {
           throw new Error(sanitized, { cause: error });
         }
@@ -214,5 +213,5 @@ class MiniMaxAPI {
 const api = new MiniMaxAPI();
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { MiniMaxAPI, api, redactApiCredentials };
+  module.exports = { MiniMaxAPI, api };
 }

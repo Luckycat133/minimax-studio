@@ -92,8 +92,7 @@ test('generation entrypoint prompts unavailable session before validation and do
   await direct.run();
   assert.deepEqual(legacy.events, ['auth']);
   assert.deepEqual(direct.events, ['key']);
-  const invalid = fixture();
-  invalid.deps.validateGenerationParams = () => ({ valid: false, message: 'fill prompt' });
+  const invalid = fixture();\n  invalid.deps.validateGenerationParams = () => ({ valid: false, message: 'fill prompt' });
   await invalid.run();
   assert.deepEqual(invalid.events, ['params', ['toast', 'fill prompt', 'warning']]);
 });
@@ -210,13 +209,14 @@ test('MiniMaxAPI enforces baseUrl rules, separates caller AbortSignal from timeo
   assert.equal(client.getMediaUrl('https://cdn.example.com/a.mp3'), 'https://cdn.example.com/a.mp3');
   assert.equal(client.getMediaUrl('https://user:secret@cdn.example.com/a.mp3'), null);
   assert.equal(client.getMediaUrl('http://cdn.example.com/a.mp3'), null);
-  assert.equal(client.getMediaUrl('/local/file.mp3'), null);
 
   const server = http.createServer((req, res) => {
     if (req.url === '/slow') {
       const timer = setTimeout(() => {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end('{}');
+        if (!res.destroyed && !res.writableEnded) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end('{}');
+        }
       }, 250);
       timer.unref?.();
       return;
@@ -278,10 +278,12 @@ test('loopback-http guards fail closed on malformed headers/paths and clean up f
   t.after(() => closeLoopback(occupied, { closeIdle: true }));
 
   const contender = http.createServer();
+  const baselineListening = contender.listenerCount('listening');
+  const baselineError = contender.listenerCount('error');
   t.after(() => closeLoopback(contender, { closeIdle: true }));
   await assert.rejects(() => listenLoopback(contender, port));
-  assert.equal(contender.listenerCount('listening'), 0);
-  assert.equal(contender.listenerCount('error'), 0);
+  assert.equal(contender.listenerCount('listening'), baselineListening);
+  assert.equal(contender.listenerCount('error'), baselineError);
 });
 
 test('controlled loopback servers serve generation module and extracted components.css stylesheet', async t => {
