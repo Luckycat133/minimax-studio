@@ -172,6 +172,27 @@ class PagesBuildTests(unittest.TestCase):
             build_pages(empty_source, self.output)
         self.assertFalse(self.output.exists())
 
+    def test_docs_and_repo_stay_aligned_with_pages_allowlist(self):
+        self.assertEqual(len(PUBLIC_FILES), 29)
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        docs_readme = (ROOT / "docs/README.md").read_text(encoding="utf-8")
+        self.assertIn(f"{len(PUBLIC_FILES)}-file", readme)
+        self.assertIn("README.md", docs_readme)
+        status = subprocess.check_output(
+            ["git", "status", "--short"], cwd=ROOT, text=True
+        )
+        for line in status.splitlines():
+            if line.startswith("?? "):
+                path = line[3:].strip().strip("'")
+                if path == "node_modules" or path.startswith("node_modules/"):
+                    continue
+                self.assertNotRegex(
+                    path,
+                    r"(?i)(round|audit).*report|report.*(round|audit)",
+                    f"Untracked audit/round report found: {path}",
+                )
+
+
 
 if __name__ == "__main__":
     unittest.main()

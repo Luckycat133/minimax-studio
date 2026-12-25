@@ -85,7 +85,12 @@ export async function readBoundedJson(req, { maxBytes, onUnsupportedMedia, onToo
 export function staticMimeType(relative) {
   if (relative.endsWith('.html')) return 'text/html';
   if (relative.endsWith('.css')) return 'text/css';
-  return 'text/javascript';
+  if (relative.endsWith('.txt')) return 'text/plain';
+  if (relative.endsWith('.json')) return 'application/json';
+  if (relative.endsWith('.wav')) return 'audio/wav';
+  if (relative.endsWith('.png')) return 'image/png';
+  if (relative.endsWith('.mp4')) return 'video/mp4';
+  return 'application/javascript';
 }
 
 export async function readSafeStaticFile(rootDir, relative, { maxBytes = Infinity, rethrowUnexpected = false } = {}) {

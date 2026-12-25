@@ -1,9 +1,10 @@
 const API_BASE = window.location.origin;
 
 class BackendAPI {
-  constructor() {
-    this.token = localStorage.getItem('auth_token') || '';
-    this.refreshToken = localStorage.getItem('refresh_token') || '';
+  constructor(storage = globalThis.localStorage) {
+    this._storage = storage;
+    this.token = this._readStorage('auth_token');
+    this.refreshToken = this._readStorage('refresh_token');
     this.csrfToken = '';
     this.csrfSession = '';
     this.user = null;
@@ -41,13 +42,28 @@ class BackendAPI {
     this._storeTokens(accessToken, refreshToken);
   }
 
+  _readStorage(key) {
+    try {
+      return this._storage?.getItem(key) || '';
+    } catch {
+      return '';
+    }
+  }
+
+  _writeStorage(key, value) {
+    try {
+      if (value) this._storage?.setItem(key, value);
+      else this._storage?.removeItem(key);
+    } catch {
+      // Ignore storage quota or opaque-origin errors.
+    }
+  }
+
   _storeTokens(accessToken, refreshToken) {
     this.token = accessToken;
     this.refreshToken = refreshToken || '';
-    if (this.token) localStorage.setItem('auth_token', this.token);
-    else localStorage.removeItem('auth_token');
-    if (this.refreshToken) localStorage.setItem('refresh_token', this.refreshToken);
-    else localStorage.removeItem('refresh_token');
+    this._writeStorage('auth_token', this.token);
+    this._writeStorage('refresh_token', this.refreshToken);
   }
 
   clearToken() {
@@ -134,10 +150,8 @@ class BackendAPI {
     if (this._authSession !== session) return;
     this.clearToken();
     this.user = null;
-    if (typeof app !== 'undefined' && app) {
-      app.user = null;
-      app.updateAuthUI(false);
-      app.showAuthModal();
+    if (typeof this.onSessionExpired === 'function') {
+      this.onSessionExpired();
     }
   }
 
@@ -283,8 +297,8 @@ class BackendAPI {
         method: 'POST',
         body: { refreshToken: this.refreshToken }
       });
-    } catch (e) {
-      // ignore
+    } catch (error) {
+      console.warn('Logout request failed:', error?.message || error);
     }
     this.clearToken();
     this.user = null;
@@ -293,8 +307,8 @@ class BackendAPI {
   async logoutAll() {
     try {
       await this.request('/api/auth/logout-all', { method: 'POST' });
-    } catch (e) {
-      // ignore
+    } catch (error) {
+      console.warn('Logout-all request failed:', error?.message || error);
     }
     this.clearToken();
     this.user = null;

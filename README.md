@@ -7,7 +7,7 @@
 > The local recording workflow passed Chromium import, playback, review and ZIP
 > round-trip checks with synthetic WAVs. Live MiniMax entitlement, generated
 > speech quality and billing were not tested. The reviewed static Pages build
-> and deployment passed on v0.3.0.
+> and deployment passed on v0.3.4.
 
 MiniMax Studio retains its original creative-workbench identity. The legacy
 multimodal experiment remains separate from the new dialogue workflow.
@@ -113,7 +113,7 @@ Reconciled main `e061f760ec5218d9c0985572c4c242559f4b31d7` with voice candidate
 - the recording workflow and guarded local service have synthetic-only tests that never consume quota;
 - the legacy live text/image/video/speech/music flows remain unverified.
 
-The [repository audit](REPOSITORY_AUDIT.md) documents the resolved reproducibility
+The [repository audit](docs/archive/repository-audit.md) documents the resolved reproducibility
 gates and remaining legacy auth/works backend boundaries. The controlled multimodal
 entry point does not claim to restore that service or validate live provider model contracts.
 
@@ -132,7 +132,7 @@ appropriate. Text and video in this project are available only as backend fixtur
 
 ## Static Pages publication boundary
 
-GitHub Pages packages only the 27 explicitly allowlisted frontend and documentation files listed in
+GitHub Pages packages only the 28-file explicit allowlist of frontend and documentation files listed in
 `scripts/build_pages.py`. The workflow never uploads the
 repository root, backend, runtime data, dependencies, screenshots, or local settings.
 New public assets require an explicit allowlist change.
@@ -160,7 +160,7 @@ The controlled localhost server and fixtures are not published to Pages.
 ## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md) for version history and the
-[repository audit](REPOSITORY_AUDIT.md) for resolved and remaining findings.
+[repository audit](docs/archive/repository-audit.md) for resolved and remaining findings.
 
 ## License
 

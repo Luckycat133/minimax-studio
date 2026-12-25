@@ -13,7 +13,7 @@ Reviewed baseline: `v0.3.4` (`main` `8bfe7e95` merged with active refactor branc
 ## CI & Pages publication gate
 
 - `.github/workflows/static.yml` runs on Node 22 with root-only `PUPPETEER_SKIP_DOWNLOAD="true" npm ci` (no `server/` install step) on `main` pull requests, `main` pushes, and pushes to `chore/refactor-redundancy-minimax-studio-20261128-992cf1e`.
-- Each CI build executes `npm test`, all three loopback Chromium suites (`npm run test:browser`, `npm run test:browser:studio`, `npm run test:browser:legacy`), `python3 -m unittest discover -s tests -v`, and `python3 scripts/build_pages.py` (packaging the 27 explicitly allowlisted files into `_site`). GitHub Pages deployment runs only on non-PR pushes to `refs/heads/main`.
+- Each CI build executes `npm test`, all three loopback Chromium suites (`npm run test:browser`, `npm run test:browser:studio`, `npm run test:browser:legacy`), `python3 -m unittest discover -s tests -v`, and `python3 scripts/build_pages.py` (packaging the 28 explicitly allowlisted files into `_site`). GitHub Pages deployment runs only on non-PR pushes to `refs/heads/main`.
 - `.github/workflows/codeql.yml` scans `javascript-typescript` on `main` and active maintenance branches. The historical [v0.3.0 CI/Pages run](https://github.com/Luckycat133/minimax-studio/actions/runs/45964318622) and [CodeQL run](https://github.com/Luckycat133/minimax-studio/actions/runs/45964318517) remain historical v0.3.0 receipts only.
 - The standalone voice-workspace HTML (`npm run build:offline`) remains a separate, network-disabled (`connect-src 'none'`) single-file bundle with SHA-256 inline script/style CSP hashes and opaque-origin `file://` storage fallbacks; it never includes the localhost multimodal service or legacy API clients.
 

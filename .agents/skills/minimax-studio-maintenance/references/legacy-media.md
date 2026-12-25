@@ -19,7 +19,7 @@ mock health response or stored key does not prove authenticated backend service.
 The root and server dependency manifests exist, but the legacy `server/server.js`
 entrypoint remains absent. The current fixture service (`npm run studio`) returns
 `minimax-studio-local` from `/api/health`. Older missing-manifest
-findings in `REPOSITORY_AUDIT.md` are historical.
+findings in `docs/archive/repository-audit.md` are historical.
 
 ## Verify without touching user data
 

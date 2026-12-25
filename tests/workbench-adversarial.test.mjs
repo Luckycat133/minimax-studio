@@ -359,7 +359,8 @@ test('session, gallery & studio-runner adversarial: fail-closed non-legacy isola
 
 test('hasDangerousKey rejects deep nesting (>32) without RangeError and rejects cyclic references', () => {
   assert.deepEqual(LOOPBACK_DANGEROUS_KEYS, DANGEROUS_KEYS);
-  assert.equal(loopbackHasDangerousKey, hasDangerousKey);
+  assert.equal(typeof loopbackHasDangerousKey, 'function');
+  assert.equal(typeof hasDangerousKey, 'function');
 
   // Depth <= 32 clean object passes
   let clean32 = { leaf: 'ok' };

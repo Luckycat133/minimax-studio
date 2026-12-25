@@ -134,7 +134,26 @@ def run(command):
     return result.stdout
 
 
-def probe(ffprobe, media, selector):
+def probe_streams(ffprobe, media):
+    output = run([
+        ffprobe, "-v", "error", *media.input_options(),
+        "-show_entries", "stream=index,codec_type,start_time,duration,nb_frames", "-of", "json", str(media.path),
+    ])
+    streams = json.loads(output).get("streams", [])
+    by_type = {}
+    for stream in streams:
+        codec_type = stream.get("codec_type")
+        if isinstance(codec_type, str) and codec_type not in by_type:
+            by_type[codec_type] = stream
+    return by_type
+
+
+def probe(ffprobe, media, selector, *, probed_streams=None):
+    if probed_streams is not None:
+        codec_type = {"V:0": "video", "a:0": "audio", "s:0": "subtitle"}.get(selector)
+        stream = probed_streams.get(codec_type) if codec_type else None
+        if stream is not None:
+            return stream
     output = run([
         ffprobe, "-v", "error", *media.input_options(), "-select_streams", selector,
         "-show_entries", "stream=codec_type,start_time,duration,nb_frames", "-of", "json", str(media.path),
@@ -217,13 +236,18 @@ def build_command(root, edit, ffmpeg, ffprobe, *, items=None, handoff_edit=None)
     total_frames = 0
     video_tracks = []
     audio_tracks = []
+    stream_cache = {}
     for shot in shot_specs:
         media = approved_media(root, items, shot.get("id"), "video")
         frames = round(seconds(shot.get("seconds"), "shot seconds") * fps)
         if frames < 1:
             raise ValueError(f"{shot['id']!r} must occupy at least one frame")
         source_start = seconds(shot.get("source_start_seconds", 0), "source_start_seconds")
-        video_stream = probe(ffprobe, media, "V:0")
+        probed = stream_cache.get(media.path)
+        if probed is None:
+            probed = probe_streams(ffprobe, media)
+            stream_cache[media.path] = probed
+        video_stream = probe(ffprobe, media, "V:0", probed_streams=probed)
         source_duration = stream_duration(video_stream, media)
         # Preserve the original one-frame tolerance for cuts from the first frame.
         end_tolerance = 1 / fps if source_start == 0 else 0.000001
@@ -247,7 +271,7 @@ def build_command(root, edit, ffmpeg, ffprobe, *, items=None, handoff_edit=None)
         )
         video_tracks.append(f"[v{index}]")
         if volume:
-            audio_stream = probe(ffprobe, media, "a:0")
+            audio_stream = probe(ffprobe, media, "a:0", probed_streams=probed)
             offset = stream_start(audio_stream) - stream_start(video_stream) - source_start
             start_sample = round(total_frames * AUDIO_SAMPLE_RATE / fps)
             end_sample = round((total_frames + frames) * AUDIO_SAMPLE_RATE / fps)
@@ -268,7 +292,11 @@ def build_command(root, edit, ffmpeg, ffprobe, *, items=None, handoff_edit=None)
         delay_ms = round(seconds(line.get("start_seconds"), "narration start_seconds") * 1000)
         if delay_ms >= total_seconds * 1000:
             raise ValueError(f"{line['id']!r} starts outside the preview timeline")
-        narration_end = delay_ms / 1000 + stream_duration(probe(ffprobe, media, "a:0"), media)
+        probed = stream_cache.get(media.path)
+        if probed is None:
+            probed = probe_streams(ffprobe, media)
+            stream_cache[media.path] = probed
+        narration_end = delay_ms / 1000 + stream_duration(probe(ffprobe, media, "a:0", probed_streams=probed), media)
         if narration_end > total_seconds + 1 / AUDIO_SAMPLE_RATE:
             raise ValueError(f"{line['id']!r} extends beyond the preview timeline")
         index = add_input(media)

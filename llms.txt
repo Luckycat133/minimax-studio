@@ -8,7 +8,7 @@ MiniMax Studio is an open-source web application designed as an experimental int
 
 - Status: Controlled local fixture workbench; live multimodal provider compatibility is not verified.
 - Architecture State: `npm run studio` serves the default controlled workbench on loopback and does not call MiniMax. The historical auth/works backend (`server/server.js`) remains unrecovered. The separate local voice workspace runs via `node server/dialogue-server.mjs`; generation starts disabled and the service is never packaged for Pages.
-- Safe Static Deploy: GitHub Pages build workflow (`scripts/build_pages.py`) strictly allowlists 27 frontend and documentation files, completely isolating credentials, database files, and backend artifacts.
+- Safe Static Deploy: GitHub Pages build workflow (`scripts/build_pages.py`) strictly allowlists 28 frontend and documentation files, completely isolating credentials, database files, and backend artifacts.
 - Testing: Deterministic python-based static suite (`tests/test_pages_build.py`) validates asset confinement and prevents leaking runtime state.
 
 ## Core Architecture & Components

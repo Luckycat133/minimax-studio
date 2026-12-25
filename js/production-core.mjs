@@ -11,7 +11,6 @@ export const MAX_AUDIO_BYTES = 20 * 1024 * 1024;
 export const MAX_ARCHIVE_BYTES = 130 * 1024 * 1024;
 const MAX_UNIQUE_AUDIO_BYTES = 100 * 1024 * 1024;
 const fail = message => { throw new Error(message); };
-const clone = value => JSON.parse(JSON.stringify(value));
 export const DANGEROUS_KEYS = Object.freeze(['__proto__', 'constructor', 'prototype']);
 const DANGEROUS_KEY_SET = new Set(DANGEROUS_KEYS);
 const MAX_DANGEROUS_KEY_DEPTH = 32;
@@ -225,17 +224,17 @@ async function verifyTakeAudio(take, bytes, errorPrefix, verifiedAssets) {
 export async function buildProductionExport(state,assets,options={}) {
   state=parseProduction(JSON.stringify(state));
   assets = new Map(assets);
-  const seenAssets = new Set();
+  const referencedAssets = new Set();
   let uniqueBytes = 0;
   for (const take of state.takes) {
-    if (!assets.has(take.asset_id) || seenAssets.has(take.asset_id)) continue;
+    if (!assets.has(take.asset_id)) continue;
     const bytes = assets.get(take.asset_id);
     if (!(bytes instanceof Uint8Array)) fail('音频缓存类型无效');
-    seenAssets.add(take.asset_id);
+    if (referencedAssets.has(take.asset_id)) continue;
+    referencedAssets.add(take.asset_id);
     uniqueBytes += bytes.byteLength;
     if (uniqueBytes > MAX_UNIQUE_AUDIO_BYTES) fail('工作包独立录音超过 100 MiB，请拆分项目');
   }
-  const referencedAssets = new Set(state.takes.map(take => take.asset_id));
   assets = new Map([...assets].filter(([id]) => referencedAssets.has(id)).map(([id, bytes]) => {
     if (!(bytes instanceof Uint8Array)) fail('音频缓存类型无效');
     return [id, new Uint8Array(bytes)];
@@ -299,7 +298,12 @@ export async function restoreProductionArchive(bytes){
     const history=files[`takes/${take.take_id}.wav`],delivery=files[take.filename];
     const data=history??delivery;if(!data)continue;
     // An approved delivery copy must match its archived take even if history is preferred.
-    if(history&&delivery&&(history.length!==delivery.length||history.some((byte,index)=>byte!==delivery[index])))fail('工作包音频校验失败：'+take.take_id);
+    if (history && delivery) {
+      if (history.length !== delivery.length) fail('工作包音频校验失败：' + take.take_id);
+      for (let i = 0; i < history.length; i++) {
+        if (history[i] !== delivery[i]) fail('工作包音频校验失败：' + take.take_id);
+      }
+    }
     await verifyTakeAudio(take, data, '工作包音频校验失败：');
     if(!assets.has(take.asset_id)){total+=data.length;if(total>MAX_UNIQUE_AUDIO_BYTES)fail('工作包独立录音超过 100 MiB，请拆分项目');assets.set(take.asset_id,data);}
   }
