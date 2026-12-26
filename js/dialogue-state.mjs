@@ -1,5 +1,5 @@
-import { parseCSV, parseProject, mergeRows, MAX_INPUT_BYTES } from './dialogue-core.mjs';
-import { createProduction, parseProduction, syncProject, VOICES } from './production-core.mjs';
+import { parseCSV, mergeRows, MAX_INPUT_BYTES } from './dialogue-core.mjs';
+import { createProduction, hasDangerousKey, migrateLegacyProject, parseProduction, syncProject, VOICES } from './production-core.mjs';
 
 export const STORAGE_KEY = 'minimax_studio_production_v2';
 export const LEGACY_STORAGE_KEY = 'minimax_studio_offline_dialogue_v1';
@@ -33,23 +33,32 @@ export function loadProductionDraft(storage) {
   let storedSnapshot = null;
   let restoredMessage = '';
   let storageWarning = '';
+  let draftStorageBlocked = false;
   try {
     const saved = storage.getItem(STORAGE_KEY);
     storedSnapshot = saved;
-    if (saved) {
+    if (saved !== null) {
       production = parseProduction(saved);
       restoredMessage = '已恢复此浏览器的项目草稿（未加密）· 建议另存 JSON 备份';
     } else {
       const old = storage.getItem(LEGACY_STORAGE_KEY);
-      if (old) production = createProduction(parseProject(old));
+      if (old !== null) production = migrateLegacyProject(old);
     }
   } catch {
-    storageWarning = '浏览器草稿不可读取，已显示示例；原草稿未被覆盖。请先导出需要保留的内容。';
+    // A v2 save would shadow a recoverable v1 draft, even without changing its bytes.
+    draftStorageBlocked = true;
+    storageWarning = '浏览器原草稿不可读取，已显示示例。原草稿未被覆盖，本页项目仅保存在内存；请另存 JSON 或工作包。';
   }
-  return { production, storedSnapshot, restoredMessage, storageWarning };
+  return { production, storedSnapshot, restoredMessage, storageWarning, draftStorageBlocked };
 }
 
-export function saveProductionDraft(storage, production, storedSnapshot) {
+export function saveProductionDraft(storage, production, storedSnapshot, draftStorageBlocked = false) {
+  // Matching the unreadable bytes is not permission to replace them with the fallback example.
+  if (draftStorageBlocked) return {
+    ok: false,
+    storedSnapshot,
+    statusMessage: '浏览器原草稿不可读取，未覆盖。当前修改仅留在本页，请另存项目 JSON 或工作包。'
+  };
   try {
     if (storage.getItem(STORAGE_KEY) !== storedSnapshot) {
       return {
@@ -110,6 +119,56 @@ export function summarizeCastRoles(project, cast) {
   });
 }
 
+const LINE_SCALAR_FIELDS = Object.freeze([
+  'line_id',
+  'character',
+  'text',
+  'emotion',
+  'direction',
+  'revision'
+]);
+
+const HISTORY_SCALAR_FIELDS = Object.freeze([
+  'revision',
+  'character',
+  'text',
+  'emotion',
+  'direction'
+]);
+
+function scalarFieldsEqual(a, b, fields) {
+  return fields.every(field => a[field] === b[field]);
+}
+
+function historyEntriesEqual(a, b) {
+  const listA = Array.isArray(a) ? a : [];
+  const listB = Array.isArray(b) ? b : [];
+  if (listA.length !== listB.length) return false;
+  for (let i = 0; i < listA.length; i++) {
+    const entryA = listA[i];
+    const entryB = listB[i];
+    if (entryA === entryB) continue;
+    if (!entryA || !entryB) return false;
+    if (
+      !scalarFieldsEqual(entryA, entryB, HISTORY_SCALAR_FIELDS) ||
+      (entryA.checks ?? 0) !== (entryB.checks ?? 0)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function linesEqual(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    scalarFieldsEqual(a, b, LINE_SCALAR_FIELDS) &&
+    (a.checks ?? 0) === (b.checks ?? 0) &&
+    historyEntriesEqual(a.history, b.history)
+  );
+}
+
 export function previewDialogueImport(raw, production, project) {
   const isProject = String(raw ?? '').trim().startsWith('{');
   const next = isProject
@@ -117,10 +176,16 @@ export function previewDialogueImport(raw, production, project) {
     : syncProject(production, mergeRows(project, parseCSV(raw)));
   const importedProject = next.project;
   const prior = new Map(project.lines.map(line => [line.line_id, line]));
-  const added = importedProject.lines.filter(line => !prior.has(line.line_id)).length;
-  const changed = importedProject.lines.filter(line =>
-    prior.has(line.line_id) && JSON.stringify(line) !== JSON.stringify(prior.get(line.line_id))
-  ).length;
+  let added = 0;
+  let changed = 0;
+  for (const line of importedProject.lines) {
+    const prev = prior.get(line.line_id);
+    if (!prev) {
+      added++;
+    } else if (!linesEqual(line, prev)) {
+      changed++;
+    }
+  }
   const message = isProject
     ? `JSON 将整体替换当前项目：${importedProject.title}，${importedProject.lines.length} 条台词。若需保留当前项目，请取消并另存 JSON。`
     : `CSV 将按 ID 合并：新增 ${added} 条，更新 ${changed} 条；未列出的原台词保留。合计 ${importedProject.lines.length} 条。`;
@@ -136,10 +201,11 @@ export function restoreQueueRecords(storage) {
 
   try {
     storedQueueSnapshot = storage.getItem(QUEUE_STORAGE_KEY);
-    const old = JSON.parse(storedQueueSnapshot || '[]');
-    if (!Array.isArray(old)) throw new Error('Invalid queue');
+    const old = JSON.parse(storedQueueSnapshot ?? '[]');
+    if (!Array.isArray(old) || hasDangerousKey(old)) throw new Error('Invalid queue');
     const valid = old.filter(job =>
       job &&
+      typeof job.status === 'string' && Object.hasOwn(QUEUE_JOB_LABELS, job.status) &&
       Number.isSafeInteger(job.job_id) &&
       job.job_id > 0 &&
       typeof job.line_id === 'string' &&
@@ -165,14 +231,12 @@ export function restoreQueueRecords(storage) {
         ? 'uncertain'
         : job.status === 'queued'
           ? 'cancelled'
-          : ['done', 'failed', 'uncertain', 'stale', 'cancelled'].includes(job.status)
-            ? job.status
-            : 'cancelled',
+          : job.status,
       error: job.status === 'running'
         ? '页面曾中断：上次请求结果不确定，不会自动重试'
         : String(job.error || '').slice(0, 300),
       recover_only: Boolean(job.recover_only),
-      uncertain: job.status === 'running' || Boolean(job.uncertain)
+      uncertain: job.status === 'running' || job.status === 'uncertain' || Boolean(job.uncertain)
     }));
     serial = jobs.reduce((max, job) => Math.max(max, job.job_id), 0);
     paused = jobs.length > 0;
@@ -195,7 +259,7 @@ export function saveQueueRecords(storage, jobs, storedQueueSnapshot, queueStorag
         queueWarning: conflictReason
       };
     }
-    const content = JSON.stringify(jobs.map(job => ({ ...job })));
+    const content = JSON.stringify(jobs);
     storage.setItem(QUEUE_STORAGE_KEY, content);
     return {
       ok: true,
@@ -216,9 +280,17 @@ export function saveQueueRecords(storage, jobs, storedQueueSnapshot, queueStorag
 export function selectVisibleQueueJobs(jobs, recentLimit = 30) {
   // Failed / uncertain operations must stay visible even in a long batch. Losing
   // their IDs could turn a read-only recovery into an accidentally billed retry.
-  const priority = jobs.filter(job => job.uncertain || ['failed', 'uncertain', 'running'].includes(job.status));
-  const prioritySet = new Set(priority);
-  const visible = [...priority, ...jobs.filter(job => !prioritySet.has(job)).slice(-recentLimit)];
+  const priority = [];
+  const nonPriority = [];
+  for (const job of jobs) {
+    if (job.uncertain || job.status === 'failed' || job.status === 'uncertain' || job.status === 'running') {
+      priority.push(job);
+    } else {
+      nonPriority.push(job);
+    }
+  }
+  const tail = recentLimit > 0 ? nonPriority.slice(-recentLimit) : [];
+  const visible = priority.length ? [...priority, ...tail] : tail;
   return {
     visible,
     hiddenCount: Math.max(0, jobs.length - visible.length)

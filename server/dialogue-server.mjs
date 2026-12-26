@@ -19,7 +19,7 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const MAX_BODY = 24 * 1024;
 const MAX_STATIC = 2 * 1024 * 1024;
 export const LOCAL_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
-const STATIC = /^(?:dialogue\.html|css\/(?:styles|dialogue)\.css|js\/(?:dialogue|production)[a-zA-Z0-9_-]*\.mjs)$/;
+const STATIC = /^(?:dialogue\.html|css\/(?:styles|components|dialogue)\.css|js\/(?:dialogue|production)[a-zA-Z0-9_-]*\.mjs)$/;
 
 function fail(res, status, code, message) {
   sendJson(res, status, { error: { code, message, uncertain: false } });
@@ -91,9 +91,14 @@ export function createDialogueServer({ rootDir = ROOT, provider = createDialogue
     async start({ port = 4173 } = {}) {
       if (started) throw new Error('Invalid port or service already started.');
       started = true;
-      const boundPort = await listenLoopback(server, port);
-      canonical = `127.0.0.1:${boundPort}`;
-      return { url: `http://${canonical}/dialogue.html`, origin: `http://${canonical}`, port: boundPort };
+      try {
+        const boundPort = await listenLoopback(server, port);
+        canonical = `127.0.0.1:${boundPort}`;
+        return { url: `http://${canonical}/dialogue.html`, origin: `http://${canonical}`, port: boundPort };
+      } catch (error) {
+        started = false;
+        throw error;
+      }
     },
     async close() {
       await closeLoopback(server, { closeIdle: true });

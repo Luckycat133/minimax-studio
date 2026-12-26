@@ -202,6 +202,7 @@ class WorkbenchSessionController {
     this.onToast = onToast;
     this.authMode = 'login';
     this.submitting = false;
+    this.quotaRequest = 0;
   }
 
   get directMode() {
@@ -362,13 +363,17 @@ class WorkbenchSessionController {
   }
 
   async loadQuota() {
-    if (!this.getUser() || !this.legacyMode) return;
+    const user = this.getUser();
+    if (!user || !this.legacyMode) return;
+    const request = ++this.quotaRequest;
+    const current = () => request === this.quotaRequest && this.getUser() === user && this.legacyMode;
     try {
       const result = await this.getBackendApi().getQuota();
+      if (!current()) return;
       this.setQuota(result.data);
       this.onRenderQuota?.(result.data);
     } catch (error) {
-      console.error('Failed to load quota:', error.message);
+      if (current()) console.error('Failed to load quota:', error.message);
     }
   }
 

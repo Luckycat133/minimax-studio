@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { sampleProject } from '../js/dialogue-core.mjs';
+import { sampleProject, createProject, MAX_INPUT_BYTES } from '../js/dialogue-core.mjs';
 import { createProduction, assignVoice, getProductionLineStates } from '../js/production-core.mjs';
 import {
   STORAGE_KEY,
@@ -78,6 +78,14 @@ test('dialogue-state: filterDialogueStates, summarizeCastRoles and previewDialog
   assert.equal(csvPreview.added, 1);
   assert.equal(csvPreview.changed, 1);
   assert.equal(csvPreview.next.project.lines.length, 21);
+
+  const noopCsvPreview = previewDialogueImport(
+    'line_id,character,text,emotion,direction\nSC01_L001,林舟,钟停在三点一刻，可窗外的影子还在走。,疑惑,三点一刻读作十五分钟；句尾稍停',
+    prod,
+    prod.project
+  );
+  assert.equal(noopCsvPreview.added, 0);
+  assert.equal(noopCsvPreview.changed, 0);
 });
 
 test('dialogue-state: queue crash recovery, partial corruption lock, priority windowing and session guard', () => {
@@ -138,4 +146,69 @@ test('dialogue-state: queue crash recovery, partial corruption lock, priority wi
   });
   assert.equal(banner.badge, '受控生成');
   assert.match(banner.description, /2\/10 次请求，50\/1000 字符/);
+});
+
+test('transient legacy draft read failure must not let the example mask a recoverable project', () => {
+  const original = sampleProject();
+  original.title = '待恢复配音工程';
+  const legacy = JSON.stringify(original);
+  const store = memoryStorage({ [LEGACY_STORAGE_KEY]: legacy });
+  const get = store.getItem.bind(store);
+  let failOnce = true;
+  store.getItem = key => {
+    if (key === LEGACY_STORAGE_KEY && failOnce) {
+      failOnce = false;
+      throw new Error('temporarily unavailable');
+    }
+    return get(key);
+  };
+  const fallback = loadProductionDraft(store);
+  assert.notEqual(fallback.production.project.title, original.title);
+  const saved = saveProductionDraft(store, fallback.production, fallback.storedSnapshot, fallback.draftStorageBlocked);
+  assert.equal(saved.ok, false);
+  assert.equal(get(STORAGE_KEY), null);
+  assert.equal(get(LEGACY_STORAGE_KEY), legacy);
+  assert.equal(loadProductionDraft(store).production.project.title, original.title);
+});
+
+test('legacy draft corruption or an unreadable active slot isolates the fallback for this page', () => {
+  const store = memoryStorage({ [LEGACY_STORAGE_KEY]: '{broken' });
+  const damaged = loadProductionDraft(store);
+  assert.equal(damaged.draftStorageBlocked, true);
+  assert.equal(saveProductionDraft(store, damaged.production, damaged.storedSnapshot, damaged.draftStorageBlocked).ok, false);
+  assert.equal(store.getItem(STORAGE_KEY), null);
+  assert.equal(store.getItem(LEGACY_STORAGE_KEY), '{broken');
+  const restoredStorage = memoryStorage();
+  const get = restoredStorage.getItem;
+  restoredStorage.getItem = () => { throw new Error('cannot read'); };
+  const unknown = loadProductionDraft(restoredStorage);
+  restoredStorage.getItem = get;
+  assert.equal(saveProductionDraft(restoredStorage, unknown.production, unknown.storedSnapshot, unknown.draftStorageBlocked).ok, false);
+  const fresh = loadProductionDraft(restoredStorage);
+  assert.equal(fresh.draftStorageBlocked, false);
+  assert.equal(saveProductionDraft(restoredStorage, fresh.production, fresh.storedSnapshot, fresh.draftStorageBlocked).ok, true);
+});
+
+test('legacy migration rejects an unexportable v2 before replacing or shadowing a draft', () => {
+  const rows = Array.from({length: 330}, (_, i) => ({
+    line_id: 'L' + i, character: '甲', text: '台'.repeat(2000), direction: ''
+  }));
+  const bytes = value => new TextEncoder().encode(value).length;
+  let free = MAX_INPUT_BYTES - bytes(JSON.stringify(createProject(rows), null, 2) + '\n');
+  for (const row of rows) {
+    const count = Math.min(free, 500);
+    row.direction = 'a'.repeat(count);
+    free -= count;
+  }
+  assert.equal(free, 0);
+  const old = JSON.stringify(createProject(rows), null, 2) + '\n';
+  assert.equal(bytes(old), MAX_INPUT_BYTES);
+  const current = createProduction();
+  assert.throws(() => previewDialogueImport(old, current, current.project), /2 MiB/);
+  const storage = memoryStorage({[LEGACY_STORAGE_KEY]: old});
+  const loaded = loadProductionDraft(storage);
+  assert.equal(loaded.draftStorageBlocked, true);
+  assert.equal(saveProductionDraft(storage, loaded.production, loaded.storedSnapshot, loaded.draftStorageBlocked).ok, false);
+  assert.equal(storage.getItem(STORAGE_KEY), null);
+  assert.equal(storage.getItem(LEGACY_STORAGE_KEY), old);
 });

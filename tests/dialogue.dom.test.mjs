@@ -7,7 +7,8 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { webcrypto } from 'node:crypto';
-import { exportFiles, sampleProject } from '../js/dialogue-core.mjs';
+import { createProject, exportFiles, sampleProject, zipFiles } from '../js/dialogue-core.mjs';
+import { assignVoice, buildProductionExport, createProduction, readStoredZip } from '../js/production-core.mjs';
 const { JSDOM } = createRequire(import.meta.url)('jsdom');
 const html = readFileSync(new URL('../dialogue.html', import.meta.url), 'utf8');
 const { IDBFactory } = createRequire(import.meta.url)('fake-indexeddb');
@@ -19,7 +20,7 @@ const tick=()=>new Promise(resolve=>setTimeout(resolve,25));
 function setup(saved, options={}) {
   const dom = new JSDOM(html, { url: 'https://offline.test/dialogue.html', runScripts: 'outside-only' });
   const { window } = dom;
-  window.TextEncoder = TextEncoder; window.TextDecoder=TextDecoder; window.indexedDB=options.indexedDB ?? new IDBFactory(); Object.defineProperty(window,'crypto',{value:webcrypto}); window.confirm = () => false;
+  window.TextEncoder = TextEncoder; window.TextDecoder=TextDecoder; window.indexedDB=options.indexedDB ?? new IDBFactory(); Object.defineProperty(window,'crypto',{value:options.crypto ?? webcrypto}); window.confirm = () => false;
   window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   window.HTMLDialogElement.prototype.close = function () { this.open = false; };
   const blobs = [], downloads = [];
@@ -28,10 +29,13 @@ function setup(saved, options={}) {
   window.HTMLAnchorElement.prototype.click = function () { downloads.push({ filename: this.download, blob: blobs.at(-1) }); };
   window.fetch = options.fetch ?? (() => { throw new Error('Network is forbidden in these tests'); });
   if(options.service)window.document.body.dataset.localService='true';
-  if (saved) window.localStorage.setItem('minimax_studio_production_v2', saved);
+  if (typeof saved === 'string') window.localStorage.setItem('minimax_studio_production_v2', saved);
   if (options.queueRaw !== undefined) window.localStorage.setItem('minimax_dialogue_queue_v2', options.queueRaw);
   else if (options.queue) window.localStorage.setItem('minimax_dialogue_queue_v2', JSON.stringify(options.queue));
-  window.eval(bundleScript);
+  window.eval(options.audioLimit === undefined ? bundleScript
+    : bundleScript
+      .replaceAll('> 100 * 1024 * 1024', '> ' + options.audioLimit)
+      .replaceAll('MAX_WORKSPACE_AUDIO_BYTES = 100 * 1024 * 1024', 'MAX_WORKSPACE_AUDIO_BYTES = ' + options.audioLimit));
   const $ = id => window.document.getElementById(id);
   const input = (id, value) => { $(id).value = value; $(id).dispatchEvent(new window.Event('input', { bubbles: true })); };
   const click = id => $(id).click();
@@ -39,6 +43,51 @@ function setup(saved, options={}) {
   const state = () => productionState()?.project;
   return { dom, window, $, input, click, state, productionState, downloads };
 }
+const castNames = ['旁白', '旁\n白', '旁\r\n白', '旁\r白', '旁\\n白'];
+function castFixture(names = castNames) {
+  const rows = names.map((character, index) => ({ line_id: 'ROW_' + index, character, text: '离线台词' }));
+  return createProduction(createProject(rows));
+}
+test('DOM: cast identity labels distinguish real line breaks and literal escapes; cancel keeps the draft', t => {
+  const raw = JSON.stringify(castFixture()), app = setup(raw);
+  t.after(() => app.dom.window.close());
+  const labels = ['旁白', '旁\\n白', '旁\\r\\n白', '旁\\r白', '旁\\\\n白'];
+  const items = [...app.window.document.querySelectorAll('.role-item')];
+  assert.equal(items.length, labels.length);
+  items.forEach((item, i) => {
+    item.click();
+    assert.equal(item.getAttribute('aria-label'), '配置 ' + labels[i] + ' 音色');
+    assert.equal(app.$('cast-character').value, labels[i]);
+    app.click('cast-cancel');
+    assert.equal(app.window.localStorage.getItem('minimax_studio_production_v2'), raw);
+  });
+});
+for (const [key, index] of [['LF', 1], ['CRLF', 2], ['CR', 3], ['literal', 4], ['ordinary', 0]]) {
+  test('DOM: cast identity changes only the chosen role: ' + key, t => {
+    const initial = castFixture(), app = setup(JSON.stringify(initial));
+    t.after(() => app.dom.window.close());
+    app.click('cast-btn');
+    app.click('cast-cancel');
+    app.window.document.querySelectorAll('.role-item')[index].click();
+    app.$('cast-voice').value = 'male-qn-jingying';
+    app.$('cast-speed').value = '1.35';
+    app.$('cast-pitch').value = '-2';
+    app.$('cast-form').requestSubmit();
+    assert.equal(app.$('cast-dialog').open, false);
+    assert.deepEqual(app.productionState(), assignVoice(initial, castNames[index], {
+      voice_id: 'male-qn-jingying', speed: 1.35, pitch: -2
+    }));
+  });
+}
+test('DOM: cast identity from the selected line works without a flattened sibling', t => {
+  const initial = castFixture(['旁\n白']), app = setup(JSON.stringify(initial));
+  t.after(() => app.dom.window.close());
+  app.click('cast-btn');
+  app.$('cast-voice').value = 'female-shaonv';
+  app.$('cast-form').requestSubmit();
+  assert.equal(app.$('cast-error').textContent, '');
+  assert.deepEqual(app.productionState(), assignVoice(initial, '旁\n白', { voice_id: 'female-shaonv' }));
+});
 test('DOM: shows 20 lines, 3 roles, no generated audio and locked provider', () => {
   const app = setup(); assert.equal(app.window.document.querySelectorAll('.line-row').length, 20);
   assert.equal(app.$('role-count').textContent, '3'); assert.equal(app.$('count-missing').textContent, '20');
@@ -56,12 +105,157 @@ test('DOM: dirty edit blocks export/preflight, canceled line switch keeps edit, 
   const restored = setup(JSON.stringify(app.state())); assert.equal(restored.$('revision').textContent, 'v002'); assert.match(restored.$('check-count').textContent, /2 次预检/);
   app.dom.window.close(); restored.dom.window.close();
 });
+async function multilineDraft(separator) {
+  const { createProject, checkLine } = await import('../js/dialogue-core.mjs');
+  const { createProduction, assignVoice, VOICES } = await import('../js/production-core.mjs');
+  const project = createProject([
+    { line_id: 'LineA', character: '阿' + separator + '青', emotion: '平' + separator + '静',
+      text: '早' + separator + '上好', direction: '语速' + separator + '慢' },
+    { line_id: 'LineB', character: '阿青', text: '下句' }
+  ]);
+  let draft = createProduction(checkLine(project, 'LineA'));
+  for (const [index, role] of draft.cast.entries()) {
+    draft = assignVoice(draft, role.character, { voice_id: VOICES[index][0], speed: 1 + index / 10 });
+  }
+  return draft;
+}
+test('DOM: line editor preserves untouched fields, cast and history across reload', async () => {
+  for (const separator of ['\r\n', '\r', '\n']) {
+    const draft = await multilineDraft(separator);
+    const app = setup(JSON.stringify(draft));
+    try {
+      const { history, ...previous } = draft.project.lines[0];
+      app.input('emotion', '坚定');
+      app.click('save-btn');
+      const saved = app.productionState();
+      assert.deepEqual(saved.project.lines[0], { ...previous, emotion: '坚定', revision: 2, checks: 0, history: [previous] });
+      assert.deepEqual(saved.project.lines[1], draft.project.lines[1]);
+      assert.deepEqual(saved.cast, draft.cast);
+      const reopened = setup(JSON.stringify(saved));
+      try { assert.equal(reopened.$('voice-name').textContent, app.$('voice-name').textContent); }
+      finally { reopened.dom.window.close(); }
+    } finally { app.dom.window.close(); }
+  }
+});
+test('DOM: line editor resets the dirty baseline per selection and retains a reverted field', async () => {
+  const draft = await multilineDraft('\r\n');
+  const app = setup(JSON.stringify(draft));
+  try {
+    const row = id => app.window.document.querySelector('[data-line-id="' + id + '"]').click();
+    row('LineB'); row('LineA');
+    assert.equal(app.$('selected-id').textContent, 'LineA');
+    for (const field of ['character', 'text', 'emotion', 'direction']) {
+      const value = app.$(field).value;
+      app.input(field, '临时');
+      assert.equal(app.$('save-btn').disabled, false);
+      app.input(field, value);
+      assert.equal(app.$('save-btn').disabled, true);
+    }
+    assert.deepEqual(app.productionState(), draft);
+    app.input('direction', '慢些');
+    app.click('save-btn');
+    const line = app.state().lines[0];
+    assert.equal(line.direction, '慢些');
+    for (const field of ['character', 'text', 'emotion']) assert.equal(line[field], draft.project.lines[0][field]);
+    app.input('text', '新稿\n第二行');
+    app.click('save-btn');
+    assert.equal(app.state().lines[0].text, '新稿\n第二行');
+    assert.equal(app.state().lines[0].direction, '慢些');
+    assert.equal(app.state().lines[0].revision, 3);
+  } finally { app.dom.window.close(); }
+});
+test('DOM: line editor still applies an explicit character change without rewriting script or notes', async () => {
+  const draft = await multilineDraft('\r\n');
+  const app = setup(JSON.stringify(draft));
+  try {
+    app.input('character', '阿明');
+    app.click('save-btn');
+    const saved = app.productionState();
+    assert.equal(saved.project.lines[0].character, '阿明');
+    for (const key of ['text', 'emotion', 'direction']) assert.equal(saved.project.lines[0][key], draft.project.lines[0][key]);
+    assert.equal(saved.cast[0].character, '阿明');
+    assert.deepEqual(saved.cast[1], draft.cast[1]);
+  } finally { app.dom.window.close(); }
+});
 test('DOM: invalid/duplicate CSV never applies; Cancel and close keep original project', () => {
   const app = setup(); app.click('import-btn'); app.input('import-text', 'line_id,character,text\nDUP,甲,x\nDUP,乙,y'); app.click('preview-btn');
   assert.match(app.$('import-error').textContent, /重复/); assert.equal(app.$('apply-import').disabled, true);
   app.click('import-cancel'); assert.equal(app.$('import-dialog').open, false); assert.equal(app.$('count-total').textContent, '20');
   app.click('import-btn'); app.click('import-close'); assert.equal(app.$('import-dialog').open, false); app.dom.window.close();
 });
+for (const format of ['csv', 'json']) {
+  for (const valid of [false, true]) {
+    test('DOM: text file UTF-8 ' + format + (valid ? ' accepts BOM and literal replacement characters' : ' rejects broken bytes before Apply'), async t => {
+      const app = setup();
+      t.after(() => app.window.close());
+      app.input('text', '导入前的版本'); app.click('save-btn');
+      const before = app.window.localStorage.getItem('minimax_studio_production_v2');
+      app.click('import-btn');
+      app.input('import-text', 'line_id,character,text\nSC01_L001,甲,旧预览');
+      app.click('preview-btn'); assert.equal(app.$('apply-import').disabled, false);
+
+      const project = sampleProject();
+      project.lines[0].text = 'TOKEN';
+      const input = format === 'csv' ? 'line_id,character,text\nSC01_L001,甲,TOKEN' : JSON.stringify(project);
+      const [prefix, suffix] = input.split('TOKEN');
+      const legal = '春🌿 あ 한 e\u0301 \uFFFD';
+      const file = new Blob(['\uFEFF', prefix, valid ? legal : Uint8Array.of(0xe4, 0xb8), suffix]);
+      Object.defineProperty(app.$('import-file'), 'files', { value: [file] });
+      app.$('import-file').dispatchEvent(new app.window.Event('change'));
+      await tick();
+      assert.equal(app.window.localStorage.getItem('minimax_studio_production_v2'), before);
+      assert.equal(app.$('apply-import').disabled, !valid);
+      if (!valid) {
+        assert.match(app.$('import-error').textContent, /UTF-8/);
+        assert.equal(app.$('import-preview').textContent, '');
+      }
+      app.click('apply-import'); await tick();
+      if (valid) assert.equal(app.state().lines[0].text, legal);
+      else assert.equal(app.window.localStorage.getItem('minimax_studio_production_v2'), before);
+    });
+  }
+}
+
+test('DOM: large CSV preview stages changes without repeatedly encoding the whole project', async t => {
+  const rows = Array.from({ length: 180 }, (_, index) => ({
+    line_id: 'Scene_' + index, character: '旁白', text: '原'.repeat(80),
+    emotion: '保留情绪', direction: '保留备注'
+  }));
+  const incoming = 'line_id,character,text\n' + rows.map(
+    ({ line_id, character }) => [line_id, character, '新'.repeat(80)].join(',')).join('\n');
+  const initial = createProduction(createProject(rows));
+  const app = setup(JSON.stringify(initial));
+  t.after(() => app.dom.window.close());
+  let encodedBytes = 0;
+  app.window.TextEncoder = class extends TextEncoder {
+    encode(value) {
+      const bytes = super.encode(value);
+      encodedBytes += bytes.length;
+      return bytes;
+    }
+  };
+
+  app.click('import-btn');
+  app.input('import-text', incoming);
+  app.click('preview-btn');
+  assert.match(app.$('import-preview').textContent, /新增 0 条，更新 180 条/);
+  assert.equal(app.$('apply-import').disabled, false);
+  assert.deepEqual(app.productionState(), initial);
+  assert.ok(encodedBytes < 2 * 1024 * 1024, `preview encoded ${encodedBytes} bytes`);
+
+  app.click('apply-import');
+  const lines = app.state().lines;
+  assert.equal(lines.length, rows.length);
+  assert.deepEqual(lines.map(({ line_id }) => line_id), rows.map(({ line_id }) => line_id));
+  for (const line of lines) {
+    assert.equal(line.revision, 2);
+    assert.equal(line.history[0].text, '原'.repeat(80));
+    assert.equal(line.text, '新'.repeat(80));
+    assert.equal(line.emotion, '保留情绪');
+    assert.equal(line.direction, '保留备注');
+  }
+});
+
 test('DOM: CSV preview invalidates when edited; atomic merge changes only matching ID', async () => {
   const app = setup(); app.click('import-btn'); const csv = 'line_id,character,text\nSC01_L002,顾青,新台词';
   app.input('import-text', csv); app.click('preview-btn'); assert.match(app.$('import-preview').textContent, /更新 1 条/);
@@ -70,10 +264,73 @@ test('DOM: CSV preview invalidates when edited; atomic merge changes only matchi
   assert.equal(app.state().lines[1].revision, 2); assert.deepEqual(app.state().lines.slice(2), sampleProject().lines.slice(2));
   app.dom.window.close();
 });
+for (const mode of ['paste', 'reopen', 'current']) {
+  test('DOM: pending import error belongs only to the current file and dialog: ' + mode, async t => {
+    const app = setup(); t.after(() => app.window.close());
+    app.click('import-btn');
+    let rejectRead;
+    const wait = () => new Promise((_, reject) => { rejectRead = reject; });
+    Object.defineProperty(app.$('import-file'), 'files', {
+      value: [{ name: 'waiting.csv', size: 18, text: wait, arrayBuffer: wait }],
+    });
+    app.$('import-file').dispatchEvent(new app.window.Event('change'));
+    if (mode === 'paste') {
+      app.input('import-text', 'line_id,character,text\nSC01_L001,甲,新的台词');
+      app.click('preview-btn');
+    } else if (mode === 'reopen') {
+      app.click('import-cancel'); app.click('import-btn');
+    }
+    const preview = app.$('import-preview').textContent;
+    rejectRead(new Error('unavailable')); await tick();
+    if (mode === 'current') assert.match(app.$('import-error').textContent, /文件读取失败/);
+    else assert.equal(app.$('import-error').textContent, '');
+    assert.equal(app.$('import-preview').textContent, preview);
+    assert.equal(app.$('apply-import').disabled, mode !== 'paste');
+    if (mode === 'paste') {
+      app.click('apply-import'); await tick();
+      assert.equal(app.state().lines[0].text, '新的台词');
+    }
+  });
+}
+
 test('DOM: JSON replacement strips unknown audio/key fields and still shows all missing audio', async () => {
   const app = setup(), project = sampleProject(); project.lines[0].audio = 'synthetic.wav'; project.api_key = 'synthetic';
   app.click('import-btn'); app.input('import-text', JSON.stringify(project)); app.click('preview-btn'); assert.match(app.$('import-preview').textContent, /整体替换/);
   app.click('apply-import'); await tick(); assert.deepEqual(app.state(), sampleProject()); assert.equal(app.$('count-missing').textContent, '20'); app.dom.window.close();
+});
+test('DOM: an unedited project CSV preserves multiline text, role identities, checks and approval', async t => {
+  const project = singleProject(2);
+  Object.assign(project.lines[0], { character: '甲\r\n乙', text: '第一句\r\n第二句', direction: '停顿\r接上', checks: 2 });
+  project.lines[1].character = '甲\n乙';
+  const cast = project.lines.map((line, index) => ({ character: line.character, voice_id: index ? 'male-qn-jingying' : 'male-qn-qingse' }));
+  const app = setup(JSON.stringify({ schema_version: 2, project, cast, takes: [] }));
+  t.after(() => app.window.close());
+  await importWav(app); await until(() => app.$('notice').textContent.includes('已加入真实录音'));
+  app.$('take-list').querySelector('button').click();
+  assert.equal(app.$('count-approved').textContent, '1');
+  const before = app.productionState();
+  app.click('import-btn');
+  const file = new Blob([exportFiles(project)['dialogue.csv']]);
+  Object.defineProperty(app.$('import-file'), 'files', { value: [file] });
+  app.$('import-file').dispatchEvent(new app.window.Event('change'));
+  await until(() => !app.$('apply-import').disabled);
+  assert.match(app.$('import-preview').textContent, /更新 0 条/);
+  app.click('preview-btn');
+  assert.match(app.$('import-preview').textContent, /更新 0 条/);
+  app.click('apply-import'); await until(() => app.$('notice').textContent.includes('项目已恢复'));
+  assert.deepEqual(app.productionState(), before);
+  assert.equal(app.$('count-approved').textContent, '1');
+
+  app.click('import-btn');
+  app.$('import-file').dispatchEvent(new app.window.Event('change'));
+  await until(() => !app.$('apply-import').disabled);
+  app.input('import-text', app.$('import-text').value.replace('第二句', '修改后'));
+  assert.equal(app.$('apply-import').disabled, true);
+  const prior = app.$('notice').firstChild;
+  app.click('preview-btn'); app.click('apply-import');
+  await until(() => app.state().lines[0].revision === 2 && app.$('notice').firstChild !== prior);
+  assert.equal(app.state().lines[0].text, '第一句\n修改后');
+  assert.equal(app.$('count-approved').textContent, '0');
 });
 test('DOM: export click produces actual ZIP bytes and JSON, with correct filenames', async () => {
   const app = setup(); app.click('export-btn'); await tick(); assert.equal(app.downloads.length,0); assert.match(app.$('notice').textContent,/无法最终交付/);
@@ -96,9 +353,103 @@ test('DOM: hostile imported strings render as text, not executable HTML', async 
   const app = setup(); app.click('import-btn'); app.input('import-text', 'line_id,character,text\nXSS,甲,<img src=x onerror=alert(1)>'); app.click('preview-btn'); app.click('apply-import'); await tick();
   assert.equal(app.window.document.querySelectorAll('img').length, 0); assert.match(app.$('line-list').textContent, /<img/); app.dom.window.close();
 });
-test('DOM: corrupted stored draft is not overwritten on startup; storage failures stay visible', () => {
-  const app = setup('not-json'); assert.match(app.$('notice').textContent, /不可读取/);
-  assert.equal(app.window.localStorage.getItem('minimax_studio_production_v2'), 'not-json');
+test('DOM: unreadable drafts stay byte-identical through fallback work, import and reset', async t => {
+  const old = createProduction(createProject([{ line_id: 'OLD', character: '甲', text: '保留旧草稿原文' }], '旧草稿'));
+  const raw = JSON.stringify(old);
+  const incoming = createProduction(createProject([{ line_id: 'NEW', character: '乙', text: '新导入台词' }], '新导入项目'));
+  const cases = {
+    'unsupported schema': JSON.stringify({ ...old, schema_version: 3 }),
+    'truncated JSON': raw.slice(0, -1),
+    'incomplete v2 casting': JSON.stringify({ ...old, cast: [] }),
+    'explicit empty storage key': ''
+  };
+  for (const [label, saved] of Object.entries(cases)) {
+    await t.test(label, async () => {
+      const app = setup(saved);
+      const key = 'minimax_studio_production_v2';
+      const confirmMessages = [];
+      app.window.confirm = message => { confirmMessages.push(message); return true; };
+      try {
+        const unchanged = () => assert.equal(app.window.localStorage.getItem(key), saved);
+        unchanged();
+        assert.match(app.$('notice').textContent, /不可读取.*原草稿未被覆盖/);
+        app.click('check-btn');
+        unchanged();
+        assert.equal(confirmMessages.length, 0);
+        assert.match(app.$('notice').textContent, /预检完成.*原草稿未覆盖/);
+        assert.match(app.$('storage-status').textContent, /未覆盖.*仅留在本页/);
+        assert.doesNotMatch(app.$('storage-status').textContent, /已保存到此浏览器/);
+
+        app.input('text', '只在本页的台词');
+        app.click('save-btn');
+        unchanged();
+        assert.match(app.$('notice').textContent, /未保存到浏览器/);
+        app.click('project-btn');
+        const exported = JSON.parse(await app.downloads.at(-1).blob.text());
+        assert.equal(exported.project.lines[0].text, '只在本页的台词');
+
+        submitCast(app);
+        unchanged();
+        assert.doesNotMatch(app.$('notice').textContent, /角色配置已保存/);
+        assert.match(app.$('notice').textContent, /角色配置已更新.*原草稿未覆盖/);
+        const leave = new app.window.Event('beforeunload', { cancelable: true });
+        app.window.dispatchEvent(leave);
+        assert.equal(leave.defaultPrevented, true);
+
+        app.click('import-btn');
+        app.input('import-text', JSON.stringify(incoming));
+        app.click('preview-btn');
+        assert.match(app.$('import-preview').textContent, /原草稿未覆盖/);
+        app.click('apply-import');
+        await tick();
+        unchanged();
+        assert.equal(app.$('project-title').textContent, incoming.project.title);
+        assert.match(app.$('notice').textContent, /导入本页.*原草稿未覆盖/);
+
+        if (label === 'truncated JSON') {
+          const archive = await buildProductionExport(incoming, new Map(), { approvedOnly: false });
+          const zipFile = new Blob([zipFiles(archive.files)]);
+          Object.defineProperty(zipFile, 'name', { value: 'synthetic.zip' });
+          app.click('import-btn');
+          Object.defineProperty(app.$('import-file'), 'files', { value: [zipFile] });
+          app.$('import-file').dispatchEvent(new app.window.Event('change'));
+          await tick();
+          assert.match(app.$('import-preview').textContent, /工作包.*原草稿未覆盖/);
+          app.click('apply-import');
+          await tick();
+          unchanged();
+          assert.match(app.$('notice').textContent, /导入本页.*原草稿未覆盖/);
+        }
+
+        app.click('sample-btn');
+        unchanged();
+        assert.ok(confirmMessages.some(message => /只替换本页项目.*不会覆盖浏览器原草稿/.test(message)));
+        assert.match(app.$('notice').textContent, /本页已重置.*原草稿未覆盖/);
+        assert.equal(app.$('project-title').textContent, sampleProject().title);
+      } finally { app.dom.window.close(); }
+    });
+  }
+});
+
+test('DOM: role feedback does not claim browser storage after rejection', () => {
+  const original = JSON.stringify(createProduction(sampleProject()));
+  const key = 'minimax_studio_production_v2';
+  for (const failure of ['conflict', 'quota']) {
+    const app = setup(original);
+    try {
+      const before = failure === 'conflict' ? '更新来自另一标签页' : original;
+      if (failure === 'conflict') app.window.localStorage.setItem(key, before);
+      else app.window.Storage.prototype.setItem = () => { throw new Error('full'); };
+      submitCast(app);
+      assert.equal(app.window.localStorage.getItem(key), before);
+      assert.match(app.$('notice').textContent, /未保存到浏览器/);
+      assert.doesNotMatch(app.$('notice').textContent, /角色配置已保存/);
+    } finally { app.dom.window.close(); }
+  }
+});
+
+test('DOM: browser quota failure keeps the current project exportable', () => {
+  const app = setup();
   app.window.Storage.prototype.setItem = () => { throw new Error('full'); };
   app.click('check-btn'); assert.match(app.$('storage-status').textContent, /保存失败/);
   const event = new app.window.Event('beforeunload', { cancelable: true }); app.window.dispatchEvent(event); assert.equal(event.defaultPrevented, true);
@@ -106,10 +457,10 @@ test('DOM: corrupted stored draft is not overwritten on startup; storage failure
 });
 test('DOM: slower file read cannot replace later user-edited import text', async () => {
   const app = setup(); app.click('import-btn'); let finish;
-  Object.defineProperty(app.$('import-file'), 'files', { value: [{ size: 20, text: () => new Promise(resolve => { finish = resolve; }) }] });
+  Object.defineProperty(app.$('import-file'), 'files', { value: [{ size: 20, arrayBuffer: () => new Promise(resolve => { finish = resolve; }) }] });
   app.$('import-file').dispatchEvent(new app.window.Event('change'));
   app.input('import-text', 'line_id,character,text\nMANUAL,甲,手动输入');
-  finish('line_id,character,text\nSTALE,乙,旧文件'); await Promise.resolve(); await Promise.resolve();
+  finish(new TextEncoder().encode('line_id,character,text\nSTALE,乙,旧文件').buffer); await Promise.resolve(); await Promise.resolve();
   assert.match(app.$('import-text').value, /MANUAL/); assert.doesNotMatch(app.$('import-text').value, /STALE/); app.dom.window.close();
 });
 
@@ -160,6 +511,31 @@ test('DOM v2: edited text makes reviewed audio stale and blocks final export wit
   const app=setup(JSON.stringify(singleProject()));await importWav(app);app.$('take-list').querySelector('button').click();
   app.input('text','这是一条新台词');app.click('save-btn');assert.equal(app.$('count-approved').textContent,'0');assert.match(app.$('take-list').textContent,/已过期/);assert.equal(app.productionState().takes.length,1);
   app.click('export-btn');await tick();assert.equal(app.downloads.length,0);assert.match(app.$('notice').textContent,/无法最终交付/);app.dom.window.close();
+});
+test('DOM v2: a late take updates only the selected old revision and preserves the editor draft', async () => {
+  const app = setup(JSON.stringify(singleProject(2)));
+  try {
+    const bytes = fixtureWav();
+    let finish;
+    Object.defineProperty(app.$('audio-file'), 'files', { value: [{
+      size: bytes.length, arrayBuffer: () => new Promise(resolve => { finish = resolve; })
+    }] });
+    app.$('audio-file').dispatchEvent(new app.window.Event('change'));
+    app.input('text', '保存为第二版'); app.click('save-btn');
+    app.$('history-panel').open = true;
+    assert.match(app.$('history-list').textContent, /v1 · 0 个保留试音版本/);
+    app.input('text', '尚未保存的第三版');
+    app.$('text').setSelectionRange(1, 3);
+    finish(bytes.buffer);
+    await until(() => app.productionState()?.takes.length === 1 && app.$('notice').textContent.includes('已加入真实录音'));
+    assert.equal(app.productionState().takes[0].revision, 1);
+    assert.match(app.$('take-list').textContent, /已过期/);
+    assert.match(app.$('history-list').textContent, /v1 · 1 个保留试音版本/);
+    assert.equal(app.$('history-panel').open, true);
+    assert.equal(app.$('text').value, '尚未保存的第三版');
+    assert.equal(app.$('text').selectionStart, 1); assert.equal(app.$('text').selectionEnd, 3);
+    assert.equal(app.$('save-btn').disabled, false);
+  } finally { app.dom.window.close(); }
 });
 test('DOM v2: corrupted WAV is rejected and creates no player or take',async()=>{
   const app=setup(JSON.stringify(singleProject()));Object.defineProperty(app.$('audio-file'),'files',{value:[{size:60,arrayBuffer:async()=>new Uint8Array(60).buffer}]});
@@ -298,7 +674,12 @@ test('DOM v2: conflicting or failed queue persistence blocks a new provider disp
   }
 });
 test('DOM v2: malformed stored queue is preserved and never authorizes a new request',async()=>{
-  for(const queueRaw of ['{"incomplete":', '{"operation_id":"keep-for-inspection"}', JSON.stringify([{job_id:9,line_id:'SC01_L001',revision:1,operation_id:'op-keep-for-inspection',status:'uncertain'}])]){
+  const invalidStates = [
+    '', '{"incomplete":', '{"operation_id":"keep-for-inspection"}',
+    JSON.stringify([{job_id:1,line_id:'SC01_L001',revision:1,fingerprint:'old',operation_id:'op-pending-review',status:'waiting_review'}]),
+    JSON.stringify([{job_id:9,line_id:'SC01_L001',revision:1,operation_id:'op-keep-for-inspection',status:'uncertain'}])
+  ];
+  for(const queueRaw of invalidStates){
     let posts=0;const app=setup(JSON.stringify(singleProject()),{queueRaw,service:true,fetch:async(url)=>{
       if(url==='/api/dialogue/status')return{ok:true,json:async()=>({enabled:true,session_id:'same-session'})};
       posts++;throw new Error('must not dispatch');
@@ -310,6 +691,30 @@ test('DOM v2: malformed stored queue is preserved and never authorizes a new req
       assert.equal(app.$('generate-line-btn').disabled,true);assert.equal(posts,0);
     }finally{app.dom.window.close();}
   }
+});
+test('DOM v2: an uncertain saved status still offers recovery, not a silent retry, without its redundant flag', async () => {
+  const operation = 'op_uncertain_reload';
+  const queue = [{job_id: 1, line_id: 'SC01_L001', revision: 1, fingerprint: 'old', operation_id: operation, status: 'uncertain'}];
+  const calls = [];
+  const app = setup(JSON.stringify(singleProject()), {queue, service: true, fetch: async (url, options = {}) => {
+    if (url === '/api/dialogue/status') return {ok: true, json: async () => ({enabled: true})};
+    calls.push([url, options.method ?? 'GET']);
+    return {ok: false, status: 404, json: async () => ({error: {message: 'no cached result'}})};
+  }});
+  try {
+    await tick();
+    const button = label => [...app.$('queue-list').querySelectorAll('button')].find(b => b.textContent === label);
+    assert.ok(button('恢复上次结果'));
+    let confirmed = 0;
+    app.window.confirm = () => { confirmed++; return false; };
+    button('另发新请求').click();
+    assert.equal(confirmed, 1);
+    assert.equal(JSON.parse(app.window.localStorage.getItem('minimax_dialogue_queue_v2')).length, 1);
+    assert.deepEqual(calls, []);
+    button('恢复上次结果').click();
+    await until(() => calls.length === 1);
+    assert.deepEqual(calls, [['/api/dialogue/result?operation_id=' + operation, 'GET']]);
+  } finally { app.dom.window.close(); }
 });
 test('DOM v2: mixed-validity queue keeps raw records while valid original recovery stays visible',async()=>{
   const queueRaw=JSON.stringify([
@@ -398,4 +803,231 @@ test('DOM v2: asynchronously restored approved audio updates delivery labels wit
     assert.equal(restored.$('text').value,'尚未保存的改写，恢复录音不应清除此处');
     assert.equal(restored.$('save-btn').disabled,false);
   } finally { restored.dom.window.close(); }
+});
+
+test('DOM v2: restored audio counts against an import still hashing', async t => {
+  const idb = new IDBFactory(), original = fixtureWav();
+  const first = setup(JSON.stringify(singleProject()), { indexedDB: idb });
+  t.after(() => first.dom.window.close());
+  await importWav(first, original);
+  const saved = first.productionState(), incoming = original.slice();
+  incoming[44] ^= 1;
+  let allowOld, allowNew;
+  const oldGate = new Promise(resolve => { allowOld = resolve; });
+  const newGate = new Promise(resolve => { allowNew = resolve; });
+  let hashingNew = false;
+  const crypto = { subtle: { async digest(algorithm, bytes) {
+    if (bytes[44] === incoming[44]) {
+      hashingNew = true;
+      await newGate;
+    } else {
+      await oldGate;
+    }
+    return webcrypto.subtle.digest(algorithm, bytes);
+  } } };
+  const app = setup(JSON.stringify(saved), { indexedDB: idb, audioLimit: original.length, crypto });
+  t.after(() => { allowOld(); allowNew(); app.dom.window.close(); });
+  Object.defineProperty(app.$('audio-file'), 'files', {
+    value: [{ size: incoming.length, arrayBuffer: async () => incoming.buffer }],
+  });
+  app.$('audio-file').dispatchEvent(new app.window.Event('change'));
+  await until(() => hashingNew);
+  allowOld();
+  await until(() => app.$('take-list').querySelectorAll('audio').length === 1);
+  allowNew();
+  await until(() => app.$('notice').textContent.includes('100 MiB') || app.productionState().takes.length === 2);
+  assert.match(app.$('notice').textContent, /100 MiB/);
+  assert.deepEqual(app.productionState().takes, saved.takes);
+});
+
+test('DOM v2: backing up during audio restoration cannot silently omit a saved WAV', async t => {
+  const idb = new IDBFactory(), original = fixtureWav();
+  const first = setup(JSON.stringify(singleProject()), { indexedDB: idb });
+  t.after(() => first.dom.window.close());
+  await importWav(first, original);
+  const saved = first.productionState();
+  const takePath = `takes/${saved.takes[0].take_id}.wav`;
+
+  let release, validating = false;
+  const gate = new Promise(resolve => { release = resolve; });
+  const crypto = { subtle: { async digest(algorithm, bytes) {
+    validating = true;
+    await gate;
+    return webcrypto.subtle.digest(algorithm, bytes);
+  } } };
+  const reopened = setup(JSON.stringify(saved), { indexedDB: idb, crypto });
+  t.after(() => { release(); reopened.dom.window.close(); });
+  await until(() => validating);
+  reopened.click('draft-export-btn');
+  await tick();
+  const premature = reopened.downloads[0];
+  if (premature) {
+    const files = readStoredZip(new Uint8Array(await premature.blob.arrayBuffer()));
+    assert.ok(files[takePath], 'earlier backup silently omits the WAV already stored in IndexedDB');
+  }
+  assert.equal(reopened.downloads.length, 0);
+  assert.match(reopened.$('notice').textContent, /正在恢复浏览器录音/);
+
+  release();
+  await until(() => reopened.$('take-list').querySelector('audio'));
+  reopened.click('draft-export-btn');
+  await until(() => reopened.downloads.length === 1);
+  const archive = readStoredZip(new Uint8Array(await reopened.downloads[0].blob.arrayBuffer()));
+  assert.deepEqual(archive[takePath], original);
+});
+
+for (const replacement of ['cancel and requeue', 'replace project']) {
+  test('DOM v2: delayed start cannot dispatch a new queue after ' + replacement, async t => {
+    let hold = false, release;
+    const dispatched = [];
+    const status = {ok:true, json:async()=>({enabled:true, session_id:'queue-start-test'})};
+    const app = setup(JSON.stringify(singleProject()), {service:true, fetch:async (url, options) => {
+      if (url === '/api/dialogue/status') {
+        if (hold) return new Promise(resolve => { release = resolve; });
+        return status;
+      }
+      assert.equal(url, '/api/dialogue/generate');
+      dispatched.push(JSON.parse(options.body));
+      return {ok:false, status:400, json:async()=>({error:{message:'offline fixture'}})};
+    }});
+    t.after(() => app.dom.window.close());
+    await tick(); submitCast(app);
+    app.click('queue-missing-btn');
+    assert.equal(app.$('queue-start-btn').disabled, false);
+    const pending = () => JSON.parse(app.window.localStorage.getItem('minimax_dialogue_queue_v2')).filter(job=>job.status==='queued');
+    const [original] = pending();
+
+    hold = true;
+    app.click('queue-start-btn');
+    await until(() => typeof release === 'function');
+    if (replacement === 'replace project') {
+      app.click('import-btn');
+      const other = singleProject();
+      other.title = '另一份项目'; other.lines[0].text = '另一份项目的全新台词';
+      app.input('import-text', JSON.stringify(other));
+      app.click('preview-btn'); app.click('apply-import');
+      await until(() => app.state()?.title === other.title);
+      submitCast(app);
+    } else app.click('queue-cancel-btn');
+    app.click('queue-missing-btn');
+    const [newJob] = pending();
+    assert.ok(newJob && newJob.operation_id !== original.operation_id);
+    hold = false; release(status);
+    await until(() => dispatched.length > 0 || app.$('notice').textContent.includes('请重新点击开始'));
+    assert.equal(dispatched.length, 0, 'The earlier start did not authorize the new queue');
+    assert.equal(pending()[0].operation_id, newJob.operation_id);
+
+    app.click('queue-start-btn');
+    await until(() => dispatched.length === 1);
+    assert.equal(dispatched[0].operation_id, newJob.operation_id);
+  });
+}
+
+test('DOM: revisions queued during an active batch wait for a new Start', async t => {
+  const bytes = fixtureWav(), digest = Buffer.from(await webcrypto.subtle.digest('SHA-256', bytes)).toString('hex');
+  const calls = [];
+  let release;
+  const app = setup(JSON.stringify(singleProject()), {service:true, fetch:async (url, options) => {
+    if (url === '/api/dialogue/status') return {ok:true,json:async()=>({enabled:true,session_id:'fixture'})};
+    assert.equal(url, '/api/dialogue/generate');
+    const payload = JSON.parse(options.body);
+    calls.push(payload.text);
+    if (calls.length === 1) await new Promise(resolve=>{ release = resolve; });
+    return {ok:true,json:async()=>({operation_id:payload.operation_id,audio:{
+      format:'wav',base64:Buffer.from(bytes).toString('base64'),sha256:digest
+    }})};
+  }});
+  t.after(()=>app.dom.window.close());
+  await tick(); submitCast(app);
+  app.click('queue-missing-btn'); app.click('queue-start-btn');
+  await until(()=>typeof release === 'function');
+  app.input('text', '第二版未开始'); app.click('save-btn'); app.click('queue-missing-btn');
+  const records = () => JSON.parse(app.window.localStorage.getItem('minimax_dialogue_queue_v2'));
+  assert.deepEqual(records().map(j=>j.status), ['running','queued']);
+  release();
+  await until(()=>records()[0].status === 'done');
+  assert.deepEqual(calls,[singleProject().lines[0].text]);
+  assert.equal(records()[1].status,'queued');
+  assert.equal(app.$('queue-start-btn').disabled,false);
+  app.click('queue-start-btn');
+  await until(()=>records()[1].status === 'done');
+  assert.deepEqual(calls,[singleProject().lines[0].text,'第二版未开始']);
+});
+
+test('DOM: imported fractional cast speed survives other edits; out-of-range values cannot replace it', t => {
+  const base = createProduction(createProject([{line_id:'VOICE_1', character:'旁白', text:'开场。'}]));
+  const prior = assignVoice(base, '旁白', {voice_id:'male-qn-jingying', speed:1.23});
+  const app = setup();
+  t.after(() => app.dom.window.close());
+  app.click('import-btn');
+  app.input('import-text', JSON.stringify(prior));
+  app.click('preview-btn');
+  app.click('apply-import');
+  assert.deepEqual(app.productionState(), prior);
+  app.click('cast-btn');
+  const form = app.$('cast-form'), speed = app.$('cast-speed');
+  assert.equal(speed.value, '1.23');
+  form.requestSubmit();
+  assert.equal(app.$('cast-dialog').open, false, 'unchanged imported settings can be saved');
+  assert.deepEqual(app.productionState(), prior);
+  app.click('cast-btn');
+  app.$('cast-pitch').value = '-2';
+  form.requestSubmit();
+  assert.equal(app.$('cast-dialog').open, false, 'a valid existing speed must not block a pitch edit');
+  const edited = assignVoice(prior, '旁白', {pitch:-2});
+  assert.deepEqual(app.productionState(), edited);
+
+  app.click('cast-btn');
+  for (const bad of ['0.49', '2.01', 'not-a-number', '']) {
+    speed.value = bad;
+    form.requestSubmit();
+    assert.equal(app.$('cast-dialog').open, true);
+    assert.deepEqual(app.productionState(), edited);
+  }
+  speed.value = '1.333';
+  form.requestSubmit();
+  assert.equal(app.$('cast-dialog').open, false);
+  assert.deepEqual(app.productionState(), assignVoice(edited, '旁白', {speed:1.333}));
+});
+
+test('DOM: ZIP export waits for an in-flight WAV import instead of backing up the previous state', async t => {
+  const app = setup(JSON.stringify(singleProject()));
+  t.after(() => app.dom.window.close());
+  const bytes = fixtureWav();
+  let finishRead;
+  Object.defineProperty(app.$('audio-file'), 'files', {value: [{
+    size: bytes.length, arrayBuffer: () => new Promise(resolve => { finishRead = resolve; }),
+  }]});
+  app.$('audio-file').dispatchEvent(new app.window.Event('change'));
+  app.click('draft-export-btn');
+  await tick();
+  assert.equal(app.downloads.length, 0);
+  assert.match(app.$('notice').textContent, /录音操作/);
+  finishRead(bytes.buffer);
+  await until(() => app.$('audio-storage-status').textContent.includes('录音已保存'));
+  app.click('draft-export-btn');
+  await until(() => app.downloads.length === 1);
+  const members = readStoredZip(new Uint8Array(await app.downloads[0].blob.arrayBuffer()));
+  const historyPath = 'takes/' + app.productionState().takes[0].take_id + '.wav';
+  assert.deepEqual(members[historyPath], bytes);
+});
+
+test('DOM: ZIP export is blocked while a fixture queue job is awaiting its result', async t => {
+  let finish, posts = 0;
+  const app = setup(JSON.stringify(singleProject()), {service: true, fetch: async (url) => {
+    if (url === '/api/dialogue/status') return {ok:true, json:async () => ({enabled:true,session_id:'test'})};
+    posts++;
+    return new Promise(resolve => { finish = () => resolve({ok:false,status:503,json:async () => ({error:{message:'fixture'}})}); });
+  }});
+  t.after(() => app.dom.window.close());
+  await tick(); submitCast(app); app.click('generate-line-btn');
+  await until(() => posts === 1);
+  app.click('draft-export-btn'); app.click('export-btn');
+  await tick();
+  assert.equal(app.downloads.length, 0);
+  assert.match(app.$('notice').textContent, /录音操作/);
+  finish();
+  await until(() => app.$('queue-list').textContent.includes('fixture'));
+  app.click('draft-export-btn');
+  await until(() => app.downloads.length === 1);
 });

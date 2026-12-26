@@ -10,11 +10,13 @@ at `0.1.0`.
 
 ## [Unreleased]
 
-- Decompose `js/app.js` into a thin coordination shell alongside `js/config-panel.js`, `js/result-viewer.js`, `js/studio-runner.js`, `js/workbench-session.js`, and `js/works-gallery.js`; separate pure request/response adapters (`js/model-adapters.js`) from declarative schemas (`js/models.js`); and centralize loopback HTTP security/JSON/static helpers in `server/loopback-http.mjs`, while preserving Controlled Fixture, Legacy Backend (`js/backend-api.js`), and Explicit Direct Mode boundaries.
-- Harden adversarial boundaries: MIME-whitelisted and sequence-guarded image uploads, immediate `Blob` URL revocation on error/reset, strict non-Legacy isolation on auth/gallery actions, CSP-clean gallery controls without inline handlers, XSS-safe toast/overlay DOM nodes, multi-line static import stripping in `scripts/build_offline.py`, and opaque-origin `file://` storage fallbacks in `js/dialogue.mjs`.
-- Extract pure voice-workspace draft/queue storage conflict guards, crash-recovery transitions, priority windowing, and import preview helpers into `js/dialogue-state.mjs` with full offline single-file bundle compatibility.
-- Align `REPOSITORY_AUDIT.md`, `README.md`, `AGENTS.md`, and LLM reference docs with current Node 22 CI gates, v0.3.4 server manifest removal, and the 27-file Pages allowlist; add unit and adversarial regression test suites.
-- Index pending job identities once per enqueue batch instead of rescanning all historical jobs for every item. Preserve insertion order, recovery operation identity and explicit retries of terminal jobs.
+### Changed
+- Align `server/studio-server.mjs` static asset allowlist (`ASSETS`) with the 28-file Pages allowlist in `scripts/build_pages.py`.
+- Decouple `server/loopback-http.mjs` from browser `js/production-core.mjs` by owning `hasDangerousKey` directly in the loopback security guard module.
+- Inject storage access in `BackendAPI` (`js/backend-api.js`) and remove the implicit global `app` fallback on session expiry.
+- Harden loopback HTTP `Content-Length` framing, recursive prototype-key checks, `Utils.showToast` timer cleanup, and fail-closed anchors in `scripts/build_offline.py` (`b17fe4f`, `2c4b8f8`, `2311a79`, `655bde7`, `f355fb3`).
+- Decompose `js/app.js` into focused modules (`config-panel.js`, `result-viewer.js`, `studio-runner.js`, `workbench-session.js`, `works-gallery.js`), separate `model-adapters.js` from `models.js`, and extract `dialogue-state.mjs`.
+- Add `ruff.toml` with pinned `ruff==0.9.10` static checks and sync `AGENTS.md` / reference docs.
 
 ## [0.3.4] - 2026-12-02
 
@@ -98,7 +100,7 @@ at `0.1.0`.
 
 ### Added
 - **Security automation**: Added `.github/dependabot.yml` with monthly grouped updates (`f694cf2`, `7dd36bf`) and `.github/workflows/codeql.yml` targeting `javascript-typescript` (`71bb0d9`, `7401eee`).
-- **Project documentation & audit**: Added `README.md` (`6854c9f`) and documented reproducibility and backend-source blockers in `REPOSITORY_AUDIT.md` (`a590119`).
+- **Project documentation & audit**: Added `README.md` (`6854c9f`) and documented reproducibility and backend-source blockers in `docs/archive/repository-audit.md` (`a590119`).
 
 ### Changed
 - **GitHub Actions updates (#4–#8)**: Bumped `github/codeql-action`, `actions/deploy-pages`, `actions/upload-pages-artifact`, `actions/configure-pages`, and `actions/checkout` (`2af7593`–`8f34d21`).
@@ -110,7 +112,7 @@ at `0.1.0`.
 
 ### Added
 - **Project-level agent skills (#1)**: Added `puppeteer-automation` skill across `.agents/skills/`, `.claude/skills/`, and `.codex/skills/` with `skills-lock.json` (`a5fefd9`, `856276f`).
-- **Browser test report**: Added `BROWSER_TEST_REPORT.md` (`f534dbd`).
+- **Browser test report**: Added `docs/archive/browser-test-report.md` (`f534dbd`).
 
 ### Changed
 - **Workspace updates**: Updated `js/app.js` and synced local workspace branches (`94255b4`, `2bd49b8`, `b9a7619`).

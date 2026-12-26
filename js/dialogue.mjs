@@ -1,4 +1,4 @@
-import { createProduction, parseProduction, syncProject, assignVoice, fingerprint, buildSpeechRequest, attachTake, getLineState, getProductionLineStates, reviewTake, buildProductionExport, validateWav, audioDigest, restoreProductionArchive, VOICES, EMOTIONS } from './production-core.mjs';
+import { createProduction, parseProduction, serializeProductionProject, syncProject, assignVoice, fingerprint, buildSpeechRequest, attachTake, getLineState, getProductionLineStates, reviewTake, buildProductionExport, validateWav, audioDigest, restoreProductionArchive, VOICES, EMOTIONS } from './production-core.mjs';
 import { AudioStore } from './production-storage.mjs';
 import { ProductionQueue } from './production-queue.mjs';
 import { sampleProject, editLine, checkLine, zipFiles, MAX_INPUT_BYTES } from './dialogue-core.mjs';
@@ -7,13 +7,16 @@ import { QUEUE_JOB_LABELS, statusLabel, loadProductionDraft, saveProductionDraft
 const $ = id => document.getElementById(id);
 const browserStorage = () => { try { return window.localStorage; } catch { return null; } };
 const assets = new Map(), audioURLs = new Map(), audioStore = new AudioStore(), unpersistedAssets = new Set();
-let restoreEpoch = 0;
+let restoreEpoch = 0, restoringAudio = false;
+// Local to this page. Editing a line or merging CSV keeps the same project.
+let projectEpoch = 0;
 let unsavedAudio = false, pendingAudio = false, service = { enabled: false, reason: '未连接本地生成服务' };
 const initialDraft = loadProductionDraft(browserStorage());
 let production = initialDraft.production;
 let project = production.project;
 let selectedId = project.lines[0].line_id, pendingImport = null, pendingArchiveAssets = null, dirty = false;
-let storageWarning = initialDraft.storageWarning;
+const { storageWarning, draftStorageBlocked } = initialDraft;
+const draftIsolationNote = '浏览器原草稿未覆盖。当前项目仅留在本页，请另存项目 JSON 或工作包。';
 let unpersisted = false, unpersistedQueue = false, storedSnapshot = initialDraft.storedSnapshot;
 let storedQueueSnapshot = null, queueStorageBlocked = '';
 let fileReadSequence = 0;
@@ -22,7 +25,7 @@ const selected = () => project.lines.find(line => line.line_id === selectedId);
 const node = (tag, className, text) => { const el = document.createElement(tag); if (className) el.className = className; if (text !== undefined) el.textContent = text; return el; };
 function notify(message, error = false) { $('notice').textContent = message; $('notice').classList.toggle('error', error); }
 function persist() {
-  const saved = saveProductionDraft(browserStorage(), production, storedSnapshot);
+  const saved = saveProductionDraft(browserStorage(), production, storedSnapshot, draftStorageBlocked);
   unpersisted = !saved.ok;
   storedSnapshot = saved.storedSnapshot;
   $('storage-status').textContent = saved.statusMessage;
@@ -46,10 +49,24 @@ function renderList(states = getProductionLineStates(production, assets)) {
     $('line-list').append(button);
   }
 }
+const editorFields = ['character', 'text', 'emotion', 'direction'];
+const editorBaseline = {};
+function editorChanges() {
+  const changes = {};
+  for (const field of editorFields) {
+    const value = $(field).value;
+    if (value !== editorBaseline[field]) changes[field] = value;
+  }
+  return changes;
+}
 function renderEditor() {
   const line = selected(); dirty = false;
   $('selected-id').textContent = line.line_id; $('revision').textContent = `v${String(line.revision).padStart(3, '0')}`;
-  for (const field of ['character', 'text', 'emotion', 'direction']) $(field).value = line[field];
+  // Inputs drop line breaks and textareas normalize them. Keep untouched model values.
+  for (const field of editorFields) {
+    $(field).value = line[field];
+    editorBaseline[field] = $(field).value;
+  }
   $('char-count').textContent = `${line.text.length} / 2000`;
   $('edit-status').textContent = '当前版本未修改'; $('save-btn').disabled = true;
   const cast = production.cast.find(item => item.character === line.character);
@@ -63,12 +80,21 @@ function renderEditor() {
   $('check-btn').textContent = line.checks ? '仅重试此条预检' : '仅预检此条';
   renderDeliveryState();
   renderTakes();
+  renderHistory(line);
+}
+function renderHistory(line) {
   $('history-count').textContent = `${line.history.length} 个旧版本`;
   $('history-list').replaceChildren();
   if (!line.history.length) $('history-list').append(node('p', 'history-entry', '保存改写后会保留旧文本，并仅更新这一条的版本与文件名。'));
+  const takeCountsByRevision = new Map();
+  for (const take of production.takes) {
+    if (take.line_id !== line.line_id) continue;
+    takeCountsByRevision.set(take.revision, (takeCountsByRevision.get(take.revision) ?? 0) + 1);
+  }
   for (const old of [...line.history].reverse()) {
     const entry = node('article', 'history-entry');
-    entry.append(node('strong', '', `v${String(old.revision).padStart(3, '0')} · ${old.character} · ${old.emotion || '未标情绪'}`), node('p', '', old.text), node('p', '', `备注：${old.direction || '无'}`), node('p', '', `v${old.revision} · ${production.takes.filter(take => take.line_id === line.line_id && take.revision === old.revision).length} 个保留试音版本（见试音列表）`));
+    const retainedTakes = takeCountsByRevision.get(old.revision) ?? 0;
+    entry.append(node('strong', '', `v${String(old.revision).padStart(3, '0')} · ${old.character} · ${old.emotion || '未标情绪'}`), node('p', '', old.text), node('p', '', `备注：${old.direction || '无'}`), node('p', '', `v${old.revision} · ${retainedTakes} 个保留试音版本（见试音列表）`));
     $('history-list').append(entry);
   }
 }
@@ -81,9 +107,10 @@ function renderSummary(states) {
   const roles = summarizeCastRoles(project, production.cast);
   $('role-count').textContent = roles.length; $('role-list').replaceChildren();
   for (const role of roles) {
-    const item = node('div', 'role-item'), label = node('div', '', role.character);
+    const name = castLabel(role.character);
+    const item = node('div', 'role-item'), label = node('div', '', name);
     label.append(node('small', '', role.voiceLabel));
-    item.tabIndex = 0; item.setAttribute('role', 'button'); item.setAttribute('aria-label', `配置 ${role.character} 音色`);
+    item.tabIndex = 0; item.setAttribute('role', 'button'); item.setAttribute('aria-label', `配置 ${name} 音色`);
     item.addEventListener('click', () => openCast(role.character));
     item.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openCast(role.character); } });
     item.append(node('span', 'role-avatar', role.avatar), label, node('span', 'role-lines', `${role.count} 条`));
@@ -99,18 +126,19 @@ function render() { renderOverview(); renderEditor(); }
 function changeProject(next) { production = next.schema_version === 2 ? next : syncProject(production, next); project = production.project; pruneAssets(); if (!selected()) selectedId = project.lines[0].line_id; persist(); render(); restoreAssets(); }
 function action(callback) { try { const result = callback(); if (result?.catch) result.catch(error => notify(error.message, true)); } catch (error) { notify(error.message, true); } }
 $('line-form').addEventListener('input', () => {
-  dirty = ['character', 'text', 'emotion', 'direction'].some(field => $(field).value !== selected()[field]);
+  dirty = Object.keys(editorChanges()).length > 0;
   $('save-btn').disabled = !dirty; $('char-count').textContent = `${$('text').value.length} / 2000`;
   $('edit-status').textContent = dirty ? '尚未保存 · 仅此条将新增版本' : '当前版本未修改';
 });
 $('line-form').addEventListener('submit', event => { event.preventDefault(); action(() => {
   const previousRevision = selected().revision;
-  changeProject(editLine(project, selectedId, Object.fromEntries(['character', 'text', 'emotion', 'direction'].map(field => [field, $(field).value]))));
+  changeProject(editLine(project, selectedId, editorChanges()));
   notify(unpersisted ? '版本已更新，但未保存到浏览器；请立即另存项目 JSON' : selected().revision === previousRevision ? '内容未变化，未创建重复版本' : `已保存 ${selectedId} 的 v${selected().revision}，其余台词未变。旧版本已保留。`);
 }); });
 $('check-btn').addEventListener('click', () => action(() => {
   if (dirty) return notify('请先保存修改，再预检当前版本', true);
-  changeProject(checkLine(project, selectedId)); notify(`${selectedId} 预检完成；未发送 API 请求，现有录音保持不变。`);
+  changeProject(checkLine(project, selectedId));
+  notify(draftStorageBlocked ? `${selectedId} 预检完成。${draftIsolationNote}` : `${selectedId} 预检完成；未发送 API 请求，现有录音保持不变。`, draftStorageBlocked);
 }));
 $('search').addEventListener('input', () => renderList()); $('filter').addEventListener('change', () => renderList());
 function download(bytes, filename, mime) {
@@ -121,6 +149,10 @@ function download(bytes, filename, mime) {
 function requireSaved() { if (dirty) { notify('请先保存或撤销当前台词修改，再导出', true); return false; } return true; }
 async function exportProduction(approvedOnly) {
   if (!requireSaved()) return;
+  // A selected recording may not yet have a take or bytes in the workspace snapshot.
+  if (pendingAudio || queue.running) return notify('请等待当前录音操作结束再导出工作包', true);
+  // A partial cache during startup is not evidence that stored recordings are missing.
+  if (restoringAudio) return notify('正在恢复浏览器录音，请完成后再导出工作包', true);
   const result = await buildProductionExport(production, assets, { approvedOnly });
   download(zipFiles(result.files), approvedOnly ? 'minimax-dialogue-approved.zip' : 'minimax-dialogue-workspace.zip', 'application/zip');
   notify(approvedOnly ? `已导出「${result.manifest.project}」${result.manifest.summary.approved} 条审核成品，文件与清单一致` : `已备份项目与可用录音；仍有 ${result.manifest.summary.unresolved} 条未完成，不应作为完整成品交付`);
@@ -129,10 +161,19 @@ $('export-btn').addEventListener('click', () => action(() => exportProduction(tr
 $('draft-export-btn').addEventListener('click', () => action(() => exportProduction(false)));
 $('project-btn').addEventListener('click', () => action(() => {
   if (!requireSaved()) return;
-  download(JSON.stringify(production, null, 2) + '\n', 'minimax-dialogue-project.json', 'application/json');
+  download(serializeProductionProject(production), 'minimax-dialogue-project.json', 'application/json');
   notify('已另存元数据 JSON；不包含音频。请用「备份工作包」保留录音。');
 }));
-function invalidateImport() { fileReadSequence++; pendingImport = null; pendingArchiveAssets = null; $('apply-import').disabled = true; $('import-preview').replaceChildren(); $('import-error').textContent = ''; }
+// A textarea normalizes CR and CRLF even inside quoted CSV fields.
+let originalFileText = null;
+function previewTextFile(raw) {
+  const input = $('import-text');
+  input.value = raw;
+  originalFileText = { raw, displayed: input.value };
+  previewImport();
+}
+function invalidateImport() { originalFileText = null; resetImportPreview(); }
+function resetImportPreview() { fileReadSequence++; pendingImport = null; pendingArchiveAssets = null; $('apply-import').disabled = true; $('import-preview').replaceChildren(); $('import-error').textContent = ''; }
 $('import-btn').addEventListener('click', () => { if (queue.running || pendingAudio) return notify('请等待当前音频操作结束再替换项目', true); if (!confirmDiscard()) return; renderEditor(); invalidateImport(); $('import-text').value = ''; $('import-file').value = ''; $('import-dialog').showModal(); });
 for (const id of ['import-close', 'import-cancel']) $(id).addEventListener('click', () => { $('import-dialog').close(); invalidateImport(); });
 $('import-dialog').addEventListener('cancel', invalidateImport);
@@ -144,22 +185,34 @@ $('import-file').addEventListener('change', async () => {
       if (file.size > 130 * 1024 * 1024) throw new Error('工作包最大 130 MiB');
       const restored = await restoreProductionArchive(new Uint8Array(await file.arrayBuffer()));
       if (sequence !== fileReadSequence || !$('import-dialog').open) return;
-      pendingImport = restored.state; pendingArchiveAssets = restored.assets; $('import-text').value = '';
+      pendingImport = { next: restored.state, isProject: true }; pendingArchiveAssets = restored.assets; $('import-text').value = '';
       $('import-preview').append(node('p', '', `工作包将替换当前项目：${restored.state.project.title}，${restored.state.project.lines.length} 条台词，恢复 ${restored.assets.size} 个已校验音频文件。`));
+      if (draftStorageBlocked) $('import-preview').append(node('p', '', draftIsolationNote));
       $('apply-import').disabled = false;
     } catch (error) { if (sequence === fileReadSequence) $('import-error').textContent = error.message; }
     return;
   }
   if (file.size > MAX_INPUT_BYTES) { $('import-error').textContent = 'CSV / JSON 最大 2 MiB'; return; }
-  try { const text = await file.text(); if (sequence !== fileReadSequence || !$('import-dialog').open) return; $('import-text').value = text; previewImport(); }
-  catch { $('import-error').textContent = '文件读取失败，请检查 UTF-8 编码或改用粘贴'; }
+  try {
+    const bytes = await file.arrayBuffer();
+    if (sequence !== fileReadSequence || !$('import-dialog').open) return;
+    // Reject malformed bytes without rejecting a literal, valid U+FFFD in a script.
+    previewTextFile(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  }
+  catch {
+    if (sequence !== fileReadSequence || !$('import-dialog').open) return;
+    $('import-error').textContent = '文件读取失败，请检查 UTF-8 编码或改用粘贴';
+  }
 });
 function previewImport() {
-  invalidateImport();
+  const displayed = $('import-text').value;
+  if (originalFileText?.displayed !== displayed) originalFileText = null;
+  resetImportPreview();
   try {
-    const preview = previewDialogueImport($('import-text').value, production, project);
+    const preview = previewDialogueImport(originalFileText?.raw ?? displayed, production, project);
     $('import-preview').append(node('p', '', preview.message), node('p', '', 'JSON 只带录音元数据；当前浏览器里找不到的音频仍标缺失。不会导入 API Key 或远程音频链接。'));
-    pendingImport = preview.next; $('apply-import').disabled = false;
+    if (draftStorageBlocked) $('import-preview').append(node('p', '', draftIsolationNote));
+    pendingImport = preview; $('apply-import').disabled = false;
   } catch (error) { $('import-error').textContent = error.message; }
 }
 $('preview-btn').addEventListener('click', previewImport);
@@ -167,17 +220,28 @@ $('apply-import').addEventListener('click', () => action(async () => {
   if (!pendingImport) return;
   if (queue.running || pendingAudio) return notify('请等待当前音频操作结束再应用导入', true);
   if ((unsavedAudio || unpersisted) && !window.confirm('当前项目有尚未可靠保存的修改或录音。请先备份工作包；仍要替换吗？')) return;
-  const next = pendingImport, importedAssets = pendingArchiveAssets; pendingImport = null; pendingArchiveAssets = null; $('apply-import').disabled = true;
+  const { next, isProject } = pendingImport, importedAssets = pendingArchiveAssets;
+  originalFileText = null; pendingImport = null; pendingArchiveAssets = null; $('apply-import').disabled = true;
   if (importedAssets) for (const [id, bytes] of importedAssets) { assets.set(id, bytes); unpersistedAssets.add(id); }
-  changeProject(next); queue.cancelPending(); $('import-dialog').close();
+  changeProject(next);
+  if (isProject) projectEpoch++;
+  queue.cancelPending(); $('import-dialog').close();
   if (importedAssets) { pendingAudio = true; try { for (const [id, bytes] of importedAssets) { try { await audioStore.put(id, bytes); unpersistedAssets.delete(id); } catch { /* Remains available in memory; exit guard stays active. */ } } } finally { pendingAudio = false; unsavedAudio = unpersistedAssets.size > 0; } }
   await restoreAssets();
-  notify(unpersisted || unsavedAudio ? '项目已载入，但部分数据未可靠保存；请立即备份工作包' : '项目已恢复；请核对当前音频与审核状态。');
+  if (draftStorageBlocked) notify(`项目已导入本页。${draftIsolationNote}`, true);
+  else notify(unpersisted || unsavedAudio ? '项目已载入，但部分数据未可靠保存；请立即备份工作包' : '项目已恢复；请核对当前音频与审核状态。');
 }));
 $('sample-btn').addEventListener('click', () => {
   if (queue.running || pendingAudio) return notify('请等待当前音频操作结束再重置', true);
   if ((unsavedAudio || unpersisted) && !window.confirm('当前项目有未可靠保存的内容。请先备份工作包；仍要重置吗？')) return;
-  if (window.confirm('重置为 20 条虚构示例会替换此浏览器的当前项目。请先另存需要的 JSON。继续重置？')) { selectedId = sampleProject().lines[0].line_id; changeProject(createProduction(sampleProject())); queue.cancelPending(); notify('已重置为 20 条原创虚构台词；未生成音频'); }
+  const prompt = draftStorageBlocked
+    ? '重置为 20 条虚构示例只替换本页项目，不会覆盖浏览器原草稿。继续重置？'
+    : '重置为 20 条虚构示例会替换此浏览器的当前项目。请先另存需要的 JSON。继续重置？';
+  if (window.confirm(prompt)) {
+    selectedId = sampleProject().lines[0].line_id; changeProject(createProduction(sampleProject())); projectEpoch++;
+    queue.cancelPending();
+    notify(draftStorageBlocked ? `本页已重置，未生成音频。${draftIsolationNote}` : '已重置为 20 条原创虚构台词；未生成音频', draftStorageBlocked);
+  }
 });
 window.addEventListener('beforeunload', event => { if (dirty || unpersisted || unpersistedQueue || unsavedAudio || pendingAudio || queue.running) { event.preventDefault(); event.returnValue = ''; } });
 
@@ -186,7 +250,15 @@ function renderDeliveryState() {
   $('filename').textContent = current.status === 'approved' ? current.take.filename : '尚无可交付音频';
   $('filename-note').textContent = current.status === 'approved' ? '真实音频 · 已审核' : '须有当前版本已通过审核的音频';
 }
-function updateTakeState(next) { production = next; project = production.project; persist(); renderOverview(); renderTakes(); renderDeliveryState(); }
+function updateTakeState(next) {
+  const added = next.takes.slice(production.takes.length);
+  production = next; project = production.project; persist(); renderOverview(); renderTakes(); renderDeliveryState();
+  // A late take can belong to a saved revision. Don't reset the active editor or its draft.
+  const line = selected();
+  if (added.some(take => take.line_id === line.line_id && line.history.some(old => old.revision === take.revision))) {
+    renderHistory(line);
+  }
+}
 function renderTakes() {
   $('take-list').replaceChildren(); const current = fingerprint(production, selectedId), takes = production.takes.filter(take => take.line_id === selectedId);
   if (!takes.length) { $('take-list').append(node('p', 'muted-note', '还没有真实录音。可导入 WAV；不会用静音替代缺失音频。')); return; }
@@ -219,8 +291,16 @@ function pruneAssets() {
   for (const id of assets.keys()) if (!needed.has(id)) { assets.delete(id); if (audioURLs.has(id)) { URL.revokeObjectURL(audioURLs.get(id)); audioURLs.delete(id); } unpersistedAssets.delete(id); }
   unsavedAudio = unpersistedAssets.size > 0;
 }
+const MAX_WORKSPACE_AUDIO_BYTES = 100 * 1024 * 1024;
+function currentAssetBytes() {
+  let total = 0;
+  for (const value of assets.values()) total += value.length;
+  return total;
+}
 async function restoreAssets() {
   const epoch = ++restoreEpoch; let missing = 0, limited = false;
+  restoringAudio = true;
+  let totalBytes = currentAssetBytes();
   for (const take of production.takes) {
     if (epoch !== restoreEpoch) return; if (assets.has(take.asset_id)) continue;
     try {
@@ -228,24 +308,37 @@ async function restoreAssets() {
       if (!bytes) { missing++; continue; }
       const info = validateWav(bytes); if (info.byte_length !== take.byte_length || info.duration_ms !== take.duration_ms || await audioDigest(bytes) !== take.sha256) { missing++; continue; }
       if (epoch !== restoreEpoch) return;
-      if ([...assets.values()].reduce((sum, value) => sum + value.length, 0) + bytes.length > 100 * 1024 * 1024) { missing++; limited = true; continue; }
+      if (totalBytes + bytes.length > MAX_WORKSPACE_AUDIO_BYTES) { missing++; limited = true; continue; }
       assets.set(take.asset_id, bytes);
+      totalBytes += bytes.length;
     } catch { missing++; }
   }
   if (epoch !== restoreEpoch) return;
+  restoringAudio = false;
   $('audio-storage-status').textContent = missing ? `${missing} 个录音文件缺失或未通过验证${limited ? '；已达到 100 MiB 内存保护上限' : ''}` : '录音保存在本浏览器；请用工作包备份保留全部录音';
   renderOverview(); renderTakes(); renderDeliveryState();
 }
 let audioWrites = Promise.resolve();
 function addAudio(...args) { const result = audioWrites.then(() => commitAudio(...args)); audioWrites = result.catch(() => {}); return result; }
 async function commitAudio(id, bytes, options) {
-  const uniqueBytes = [...assets.values()].reduce((sum, value) => sum + value.length, 0);
-  const result = await attachTake(production, id, bytes, { ...options, getState: () => production });
-  if (!assets.has(result.take.asset_id) && uniqueBytes + bytes.length > 100 * 1024 * 1024) throw new Error('当前工作区音频已超过 100 MiB，请先导出并拆分项目');
+  const checkCurrent = options?.checkCurrent;
+  checkCurrent?.();
+  const result = await attachTake(production, id, bytes, { ...options, getState: () => { checkCurrent?.(); return production; } });
+  checkCurrent?.();
+  const uniqueBytes = currentAssetBytes();
+  if (!assets.has(result.take.asset_id) && uniqueBytes + bytes.length > MAX_WORKSPACE_AUDIO_BYTES) throw new Error('当前工作区音频已超过 100 MiB，请先导出并拆分项目');
   assets.set(result.take.asset_id, result.bytes);
   unpersistedAssets.add(result.take.asset_id); unsavedAudio = true; updateTakeState(result.state);
-  try { await audioStore.put(result.take.asset_id, result.bytes); unpersistedAssets.delete(result.take.asset_id); unsavedAudio = unpersistedAssets.size > 0; $('audio-storage-status').textContent = '录音已保存到浏览器；建议备份工作包'; }
-  catch (error) { unsavedAudio = true; $('audio-storage-status').textContent = error.message; }
+  checkCurrent?.();
+  try {
+    await audioStore.put(result.take.asset_id, result.bytes);
+    checkCurrent?.();
+    unpersistedAssets.delete(result.take.asset_id); unsavedAudio = unpersistedAssets.size > 0;
+    $('audio-storage-status').textContent = '录音已保存到浏览器；建议备份工作包';
+  } catch (error) {
+    checkCurrent?.();
+    unsavedAudio = true; $('audio-storage-status').textContent = error.message;
+  }
   notify(`${id} 已加入真实录音，等待试听审核${unsavedAudio ? '；浏览器音频保存失败，请立即备份工作包' : ''}`);
 }
 $('audio-file').addEventListener('change', () => action(async () => {
@@ -255,16 +348,31 @@ $('audio-file').addEventListener('change', () => action(async () => {
   const id = selectedId, requestFingerprint = fingerprint(production, id), revision = selected().revision;
   pendingAudio = true; try { if (file.size > 20 * 1024 * 1024) throw new Error('单个 WAV 最大 20 MiB'); await addAudio(id, new Uint8Array(await file.arrayBuffer()), { source: 'import', fingerprint: requestFingerprint, revision }); } finally { pendingAudio = false; }
 }));
+function castLabel(character) {
+  // Single-line inputs strip CR/LF. Escape them and literal backslashes for display only.
+  return character.replaceAll('\\', '\\\\').replaceAll('\r', '\\r').replaceAll('\n', '\\n');
+}
 function openCast(character) {
   if (!confirmDiscard()) return; renderEditor(); const cast = production.cast.find(item => item.character === character); if (!cast) return;
-  $('cast-character').value = character; $('cast-voice').value = cast.voice_id; $('cast-model').value = cast.model; $('cast-speed').value = cast.speed; $('cast-pitch').value = cast.pitch; $('cast-emotion').value = cast.emotion; $('cast-pronunciation').value = cast.pronunciation.join('\n'); $('cast-error').textContent = ''; $('cast-dialog').showModal();
+  $('cast-character').value = castLabel(character);
+  $('cast-form').onsubmit = event => confirmCast(event, character);
+  $('cast-voice').value = cast.voice_id; $('cast-model').value = cast.model; $('cast-speed').value = cast.speed; $('cast-pitch').value = cast.pitch; $('cast-emotion').value = cast.emotion; $('cast-pronunciation').value = cast.pronunciation.join('\n'); $('cast-error').textContent = ''; $('cast-dialog').showModal();
 }
 $('cast-btn').addEventListener('click', () => openCast(selected().character));
 for (const id of ['cast-close', 'cast-cancel']) $(id).addEventListener('click', () => $('cast-dialog').close());
-$('cast-form').addEventListener('submit', event => { event.preventDefault(); try {
-  const next = assignVoice(production, $('cast-character').value, { voice_id: $('cast-voice').value, model: $('cast-model').value, speed: Number($('cast-speed').value), pitch: Number($('cast-pitch').value), emotion: $('cast-emotion').value, pronunciation: $('cast-pronunciation').value.split('\n').map(value => value.trim()).filter(Boolean) });
-  changeProject(next); $('cast-dialog').close(); notify('角色配置已保存；只有设置匹配的录音才能通过最终审核');
-} catch (error) { $('cast-error').textContent = error.message; } });
+function confirmCast(event, character) {
+  event.preventDefault();
+  if (!$('cast-dialog').open) return;
+  try {
+    const next = assignVoice(production, character, { voice_id: $('cast-voice').value, model: $('cast-model').value, speed: Number($('cast-speed').value), pitch: Number($('cast-pitch').value), emotion: $('cast-emotion').value, pronunciation: $('cast-pronunciation').value.split('\n').map(value => value.trim()).filter(Boolean) });
+    changeProject(next); $('cast-dialog').close();
+    if (unpersisted) {
+      notify(draftStorageBlocked ? `本页角色配置已更新。${draftIsolationNote}` : '角色配置只在本页更新，未保存到浏览器；请另存项目 JSON 或工作包。', true);
+    } else {
+      notify('角色配置已保存；只有设置匹配的录音才能通过最终审核');
+    }
+  } catch (error) { $('cast-error').textContent = error.message; }
+}
 const operationId = () => `op_${Date.now()}_${crypto.randomUUID().replaceAll('-', '')}`;
 function queuedItem(line, current = fingerprint(production, line.line_id)) {
   return { line_id: line.line_id, revision: line.revision, fingerprint: current, operation_id: operationId(), session_id: service.session_id ?? null };
@@ -291,11 +399,28 @@ function renderQueue(jobs, meta) {
         recover.disabled = meta.running || document.body.dataset.localService!=='true';
         recover.addEventListener('click', () => action(async () => {
           if (pendingAudio) throw new Error('正在导入录音，请稍后恢复');
-          await refreshService();
+          const owner = projectEpoch;
+          const checkCurrent = () => {
+            if (owner === projectEpoch) return;
+            const error = new Error('项目已切换，已停止本次恢复。请回到原项目后重试；旧请求记录仍保留。');
+            error.uncertain = true;
+            throw error;
+          };
+          await refreshService(checkCurrent);
+          checkCurrent();
           validateJobRecovery({ job, project, serviceSessionId: service.session_id, pendingAudio, queueRunning: queue.running });
           queue.add([{ ...job, recover_only: true }]);
           const pending = queue.jobs.find(item => item.operation_id === job.operation_id && item.recover_only && item.status === 'queued');
-          if (pending) { await queue.start(pending.job_id); if (pending.status === 'done') { for (const previous of queue.jobs.filter(item => item.operation_id === job.operation_id)) { previous.status = 'done'; previous.uncertain = false; previous.error = ''; } queue.emit(); } }
+          if (pending) {
+            await queue.start(pending.job_id, checkCurrent);
+            checkCurrent();
+            if (pending.status === 'done') {
+              for (const previous of queue.jobs.filter(item => item.operation_id === job.operation_id)) {
+                previous.status = 'done'; previous.uncertain = false; previous.error = '';
+              }
+              queue.emit();
+            }
+          }
         })); controls.append(recover);
       }
       const retry = node('button', 'soft-button', job.uncertain ? '另发新请求' : '重新排入'); retry.addEventListener('click', () => action(() => {
@@ -307,7 +432,8 @@ function renderQueue(jobs, meta) {
     } $('queue-list').append(row);
   }
 }
-const queue = new ProductionQueue({ run: async (job, signal) => {
+const queue = new ProductionQueue({ run: async (job, signal, checkCurrent) => {
+  checkCurrent?.();
   if (!job.recover_only && unpersistedQueue) throw new Error('队列未可靠保存，未发送生成请求；请先处理队列存储提示');
   if (!job.recover_only && job.fingerprint !== fingerprint(production, job.line_id)) { const error = new Error('台词或配音参数已改变，请按新内容重新排队'); error.code = 'STALE'; throw error; }
   if (!job.recover_only && !service.enabled) throw new Error('本地生成服务未启用，未发送模型请求');
@@ -317,26 +443,60 @@ const queue = new ProductionQueue({ run: async (job, signal) => {
   let response, result;
   try {
     response = await fetch(job.recover_only ? `/api/dialogue/result?operation_id=${encodeURIComponent(job.operation_id)}` : '/api/dialogue/generate', job.recover_only ? { cache: 'no-store', signal } : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal });
+    checkCurrent?.();
     result = await response.json();
-  } catch { const error = new Error('服务响应未完整接收；先恢复上次结果，不要直接另发请求'); error.uncertain = true; throw error; }
+    checkCurrent?.();
+  } catch {
+    checkCurrent?.();
+    const error = new Error('服务响应未完整接收；先恢复上次结果，不要直接另发请求'); error.uncertain = true; throw error;
+  }
   if (!response.ok || result.error) { const error = new Error(result.error?.message || `生成失败 (${response.status})`); error.uncertain = Boolean(result.error?.uncertain) || job.recover_only; throw error; }
   try {
     if (result.operation_id !== job.operation_id || result.audio?.format !== 'wav' || typeof result.audio.base64 !== 'string' || result.audio.base64.length > 28 * 1024 * 1024) throw new Error('服务未返回本次请求的有效 WAV');
     const bytes = Uint8Array.from(atob(result.audio.base64), character => character.charCodeAt(0));
-    if (await audioDigest(bytes) !== result.audio.sha256) throw new Error('返回音频的 SHA-256 校验失败');
-    await addAudio(job.line_id, bytes, { source: 'minimax', fingerprint: job.fingerprint, revision: job.revision });
-  } catch (cause) { const error = new Error(`${cause.message}；生成可能已完成，请恢复上次结果`); error.uncertain = true; throw error; }
-  await refreshService();
+    const digest = await audioDigest(bytes);
+    checkCurrent?.();
+    if (digest !== result.audio.sha256) throw new Error('返回音频的 SHA-256 校验失败');
+    await addAudio(job.line_id, bytes, { source: 'minimax', fingerprint: job.fingerprint, revision: job.revision, checkCurrent });
+    checkCurrent?.();
+  } catch (cause) {
+    checkCurrent?.();
+    const error = new Error(`${cause.message}；生成可能已完成，请恢复上次结果`); error.uncertain = true; throw error;
+  }
+  await refreshService(checkCurrent);
+  checkCurrent?.();
 }, onChange: renderQueue });
 $('generate-line-btn').addEventListener('click', () => action(async () => { if (!requireSaved()) return; if (queue.running || pendingAudio) throw new Error('已有录音操作进行中，请等待它结束'); buildSpeechRequest(production, selectedId, operationId()); const item = queuedItem(selected()); queue.add([item]); const job = queue.jobs.find(job => job.line_id === item.line_id && job.fingerprint === item.fingerprint && job.status === 'queued'); if (job) await queue.start(job.job_id); }));
 $('queue-missing-btn').addEventListener('click', () => action(() => { if (!requireSaved()) return; queue.add(getProductionLineStates(production, assets).filter(item => item.status !== 'approved').map(item => queuedItem(item.line, item.fingerprint))); notify('未完成台词已排队；只有点击开始且本地服务获授权后才会生成'); }));
-$('queue-start-btn').addEventListener('click', () => action(async () => { if (!requireSaved()) return; if (pendingAudio) throw new Error('正在导入录音，请稍后开始队列'); await refreshService(); if (pendingAudio || queue.running) throw new Error('已有录音操作进行中，请稍后开始'); if (!service.enabled) throw new Error(service.reason); await queue.start(); }));
+$('queue-start-btn').addEventListener('click', () => action(async () => {
+  if (!requireSaved()) return;
+  if (pendingAudio) throw new Error('正在导入录音，请稍后开始队列');
+  // A start authorizes the waiting jobs shown at the time of the click.
+  // Status refresh is asynchronous: cancellation, requeueing or project import can replace them.
+  const owner = projectEpoch;
+  const waitingIds = () => queue.jobs.filter(job => job.status === 'queued').map(job => job.job_id).join(',');
+  const requestedJobs = waitingIds();
+  if (!requestedJobs) return;
+  await refreshService();
+  if (owner !== projectEpoch || requestedJobs !== waitingIds()) throw new Error('项目或等待队列已变化，请重新点击开始');
+  if (!requireSaved()) return;
+  if (pendingAudio || queue.running) throw new Error('已有录音操作进行中，请稍后开始');
+  if (!service.enabled) throw new Error(service.reason);
+  await queue.start();
+}));
 $('queue-pause-btn').addEventListener('click', () => queue.pause()); $('queue-cancel-btn').addEventListener('click', () => queue.cancelPending());
-async function refreshService() {
+async function refreshService(checkCurrent) {
   if (document.body.dataset.localService!=='true') return;
-  let connected = false;
-  try { const response = await fetch('/api/dialogue/status', { cache: 'no-store' }); if (!response.ok) throw new Error('状态读取失败'); service = await response.json(); connected = true; }
-  catch { service = { enabled: false, reason: '本地服务连接失败' }; }
+  let connected = false, nextService;
+  try {
+    const response = await fetch('/api/dialogue/status', { cache: 'no-store' });
+    checkCurrent?.();
+    if (!response.ok) throw new Error('状态读取失败');
+    nextService = await response.json();
+    connected = true;
+  } catch { nextService = { enabled: false, reason: '本地服务连接失败' }; }
+  checkCurrent?.();
+  service = nextService;
   const banner = describeProviderStatus(connected, service);
   $('provider-title').textContent = banner.title;
   $('provider-description').textContent = banner.description;

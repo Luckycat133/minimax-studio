@@ -1,0 +1,20 @@
+{
+  "width": 720,
+  "height": 1280,
+  "fps": 30,
+  "shots": [
+    {
+      "id": "shot-01",
+      "seconds": 6
+    }
+  ],
+  "narration": [
+    {
+      "id": "zh-01",
+      "start_seconds": 1,
+      "volume": 1
+    }
+  ],
+  "captions": "captions-zh",
+  "caption_mode": "burn"
+}

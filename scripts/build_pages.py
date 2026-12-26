@@ -18,6 +18,7 @@ PUBLIC_FILES = (
     "js/production-storage.mjs",
     "js/production-queue.mjs",
     "css/styles.css",
+    "css/components.css",
     "css/themes.css",
     "js/polyfills.js",
     "js/model-adapters.js",
@@ -32,6 +33,7 @@ PUBLIC_FILES = (
     "js/config-panel.js",
     "js/result-viewer.js",
     "js/studio-runner.js",
+    "js/workbench-generation.js",
     "js/app.js",
 )
 

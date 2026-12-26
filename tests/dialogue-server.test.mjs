@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDialogueServer, parseCLI } from '../server/dialogue-server.mjs';
 import { createDialogueProvider } from '../server/dialogue-provider.mjs';
+import { createStudioServer } from '../server/studio-server.mjs';
 
 function request(address, { path = '/api/dialogue/status', method = 'GET', headers = {}, body, chunks } = {}) {
   return new Promise((resolve, reject) => {
@@ -142,4 +143,31 @@ test('HTTP result lookup awaits one in-flight request and recovers an uncertain 
   assert.equal(initial.status, 502); assert.equal(initial.text, recovered.text);
   assert.equal(JSON.parse(recovered.text).error.uncertain, true); assert.equal(calls, 1);
   assert.equal(provider.status().reason, 'uncertain_provider_outcome');
+});
+
+test('rejects duplicate/negative Content-Length and recovers after failed start()', async t => {
+  const service = createDialogueServer();
+  await assert.rejects(() => service.start({ port: -1 }));
+  let address;
+  try { address = await service.start({ port: 0 }); }
+  catch (error) { if (error.code === 'EPERM' || error.code === 'EACCES') { t.skip('Environment does not permit loopback listening.'); return; } throw error; }
+  t.after(() => service.close());
+  await assert.rejects(() => service.start({ port: 0 }));
+  const { Readable } = await import('node:stream');
+  const { readBoundedJson } = await import('../server/loopback-http.mjs');
+  const errOpts = {
+    maxBytes: 1024,
+    onUnsupportedMedia: () => new Error('media'),
+    onTooLarge: () => new Error('large'),
+    onInvalidJson: () => new Error('invalid')
+  };
+  for (const [headers, rawHeaders, chunks] of [
+    [{ 'content-type': 'application/json', 'transfer-encoding': 'chunked', 'content-length': '2' }, ['Content-Type', 'application/json', 'Transfer-Encoding', 'chunked', 'Content-Length', '2'], ['{}']],
+    [{ 'content-type': 'application/json', 'content-length': '2, 2' }, ['Content-Type', 'application/json', 'Content-Length', '2', 'Content-Length', '2'], ['{}']],
+    [{ 'content-type': 'application/json', 'content-length': '-5' }, ['Content-Type', 'application/json', 'Content-Length', '-5'], ['{}']],
+    [{ 'content-type': 'application/json', 'content-length': '50' }, ['Content-Type', 'application/json', 'Content-Length', '50'], ['{"ok":1}']],
+  ]) {
+    const req = Object.assign(Readable.from(chunks.map(c => Buffer.from(c))), { headers, rawHeaders });
+    await assert.rejects(() => readBoundedJson(req, errOpts), /invalid/);
+  }
 });

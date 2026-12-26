@@ -2,6 +2,7 @@
 """Render an editable project's approved shots and audio as a local MP4 preview."""
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -79,7 +80,23 @@ def approved_media(root, items, identifier, kind):
     return Media(path, demuxer)
 
 
-def validate_dependencies(root, items, identifiers):
+def verify_handoff_file(path, identifier, item):
+    expected = item.get("sha256")
+    size = item.get("bytes")
+    if (not isinstance(expected, str) or re.fullmatch(r"[0-9a-f]{64}", expected) is None
+            or type(size) is not int or size < 0):
+        raise ValueError(f"{identifier!r}: handoff file size or SHA-256 is missing or invalid")
+    digest = hashlib.sha256()
+    count = 0
+    with path.open("rb") as source:
+        for block in iter(lambda: source.read(1024 * 1024), b""):
+            count += len(block)
+            digest.update(block)
+    if size != count or digest.hexdigest() != expected:
+        raise ValueError(f"{identifier!r}: handoff source does not match its size or SHA-256")
+
+
+def validate_dependencies(root, items, identifiers, *, verify_handoff=False):
     pending = list(identifiers)
     graph = {}
     while pending:
@@ -89,7 +106,9 @@ def validate_dependencies(root, items, identifiers):
         item = items.get(identifier)
         if item is None or item.get("status") != "approved":
             raise ValueError(f"{identifier!r} must identify an approved item in the edit or its dependencies")
-        project_file(root, item.get("path"))
+        path = project_file(root, item.get("path"))
+        if verify_handoff:
+            verify_handoff_file(path, identifier, item)
         dependencies = item.get("depends_on", [])
         if not isinstance(dependencies, list) or any(not isinstance(dep, str) or not dep for dep in dependencies):
             raise ValueError(f"invalid dependencies for {identifier!r}")
@@ -115,7 +134,26 @@ def run(command):
     return result.stdout
 
 
-def probe(ffprobe, media, selector):
+def probe_streams(ffprobe, media):
+    output = run([
+        ffprobe, "-v", "error", *media.input_options(),
+        "-show_entries", "stream=index,codec_type,start_time,duration,nb_frames", "-of", "json", str(media.path),
+    ])
+    streams = json.loads(output).get("streams", [])
+    by_type = {}
+    for stream in streams:
+        codec_type = stream.get("codec_type")
+        if isinstance(codec_type, str) and codec_type not in by_type:
+            by_type[codec_type] = stream
+    return by_type
+
+
+def probe(ffprobe, media, selector, *, probed_streams=None):
+    if probed_streams is not None:
+        codec_type = {"V:0": "video", "a:0": "audio", "s:0": "subtitle"}.get(selector)
+        stream = probed_streams.get(codec_type) if codec_type else None
+        if stream is not None:
+            return stream
     output = run([
         ffprobe, "-v", "error", *media.input_options(), "-select_streams", selector,
         "-show_entries", "stream=codec_type,start_time,duration,nb_frames", "-of", "json", str(media.path),
@@ -169,8 +207,9 @@ def list_of_objects(edit, key, default=None):
     return values
 
 
-def build_command(root, edit, ffmpeg, ffprobe):
-    items = load_items(root)
+def build_command(root, edit, ffmpeg, ffprobe, *, items=None, handoff_edit=None):
+    if items is None:
+        items = load_items(root)
     width, height, fps = (edit.get(name) for name in ("width", "height", "fps"))
     if any(type(size) is not int or size < 2 or size % 2 for size in (width, height)):
         raise ValueError("preview width and height must be positive even integers")
@@ -197,13 +236,18 @@ def build_command(root, edit, ffmpeg, ffprobe):
     total_frames = 0
     video_tracks = []
     audio_tracks = []
+    stream_cache = {}
     for shot in shot_specs:
         media = approved_media(root, items, shot.get("id"), "video")
         frames = round(seconds(shot.get("seconds"), "shot seconds") * fps)
         if frames < 1:
             raise ValueError(f"{shot['id']!r} must occupy at least one frame")
         source_start = seconds(shot.get("source_start_seconds", 0), "source_start_seconds")
-        video_stream = probe(ffprobe, media, "V:0")
+        probed = stream_cache.get(media.path)
+        if probed is None:
+            probed = probe_streams(ffprobe, media)
+            stream_cache[media.path] = probed
+        video_stream = probe(ffprobe, media, "V:0", probed_streams=probed)
         source_duration = stream_duration(video_stream, media)
         # Preserve the original one-frame tolerance for cuts from the first frame.
         end_tolerance = 1 / fps if source_start == 0 else 0.000001
@@ -227,7 +271,7 @@ def build_command(root, edit, ffmpeg, ffprobe):
         )
         video_tracks.append(f"[v{index}]")
         if volume:
-            audio_stream = probe(ffprobe, media, "a:0")
+            audio_stream = probe(ffprobe, media, "a:0", probed_streams=probed)
             offset = stream_start(audio_stream) - stream_start(video_stream) - source_start
             start_sample = round(total_frames * AUDIO_SAMPLE_RATE / fps)
             end_sample = round((total_frames + frames) * AUDIO_SAMPLE_RATE / fps)
@@ -248,7 +292,11 @@ def build_command(root, edit, ffmpeg, ffprobe):
         delay_ms = round(seconds(line.get("start_seconds"), "narration start_seconds") * 1000)
         if delay_ms >= total_seconds * 1000:
             raise ValueError(f"{line['id']!r} starts outside the preview timeline")
-        narration_end = delay_ms / 1000 + stream_duration(probe(ffprobe, media, "a:0"), media)
+        probed = stream_cache.get(media.path)
+        if probed is None:
+            probed = probe_streams(ffprobe, media)
+            stream_cache[media.path] = probed
+        narration_end = delay_ms / 1000 + stream_duration(probe(ffprobe, media, "a:0", probed_streams=probed), media)
         if narration_end > total_seconds + 1 / AUDIO_SAMPLE_RATE:
             raise ValueError(f"{line['id']!r} extends beyond the preview timeline")
         index = add_input(media)
@@ -275,7 +323,9 @@ def build_command(root, edit, ffmpeg, ffprobe):
 
     identifiers = [shot["id"] for shot in shot_specs] + [line["id"] for line in narration_specs]
     identifiers.extend(edit[field] for field in ("music", "captions") if edit.get(field) is not None)
-    validate_dependencies(root, items, identifiers)
+    if handoff_edit is not None:
+        identifiers.append(handoff_edit)
+    validate_dependencies(root, items, identifiers, verify_handoff=handoff_edit is not None)
 
     command += ["-filter_complex_threads", "1", "-filter_complex", ";".join(filters)]
     command += ["-map", "[video]", "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-r", str(fps)]
@@ -287,7 +337,7 @@ def build_command(root, edit, ffmpeg, ffprobe):
     return command, total_frames, bool(audio_tracks), captions_index is not None
 
 
-def render(root, edit_file, output):
+def render(root, edit_file, output, *, verify_handoff=False):
     ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
     if not ffmpeg or not ffprobe:
         raise ValueError("preview requires FFmpeg and ffprobe")
@@ -298,8 +348,24 @@ def render(root, edit_file, output):
         raise ValueError("output must be an .mp4 file in an existing directory")
     if output.exists() or output.is_symlink():
         raise ValueError(f"output already exists: {output}")
-    edit = load_object(project_file(root, edit_file))
-    command, frame_count, has_audio, has_captions = build_command(root, edit, ffmpeg, ffprobe)
+    edit_path = project_file(root, edit_file)
+    items = None
+    handoff_edit = None
+    if verify_handoff:
+        items = load_items(root)
+        matches = [
+            (identifier, item) for identifier, item in items.items()
+            if item.get("path") == edit_file and item.get("kind") == "storyboard"
+            and item.get("status") == "approved"
+        ]
+        if len(matches) != 1:
+            raise ValueError("handoff edit must identify one approved storyboard in the export manifest")
+        handoff_edit, item = matches[0]
+        verify_handoff_file(edit_path, handoff_edit, item)
+    edit = load_object(edit_path)
+    command, frame_count, has_audio, has_captions = build_command(
+        root, edit, ffmpeg, ffprobe, items=items, handoff_edit=handoff_edit,
+    )
     with tempfile.TemporaryDirectory(prefix=".studio-preview-", dir=output.parent) as folder:
         rendered = Path(folder) / "preview.mp4"
         run([*command, str(rendered)])
@@ -319,9 +385,10 @@ def main():
     parser.add_argument("root", type=Path, help="directory containing project manifest and media")
     parser.add_argument("output", type=Path, help="new MP4 preview path")
     parser.add_argument("--edit", default="edit.json", help="project-relative edit JSON (default: edit.json)")
+    parser.add_argument("--verify-handoff", action="store_true", help="verify packaged edit and source file sizes and SHA-256")
     args = parser.parse_args()
     try:
-        render(args.root, args.edit, args.output)
+        render(args.root, args.edit, args.output, verify_handoff=args.verify_handoff)
     except (ValueError, OSError, OverflowError) as error:
         parser.exit(1, f"Preview failed: {error}\n")
     print(args.output)

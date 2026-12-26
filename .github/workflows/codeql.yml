@@ -2,7 +2,7 @@ name: "CodeQL Analysis"
 
 on:
   push:
-    branches: [ "main", "master", "remake", "chore/refactor-redundancy-minimax-studio-20261128-992cf1e" ]
+    branches: [ "main", "master", "remake", "chore/refactor-redundancy-*", "refactor/*" ]
   pull_request:
     branches: [ "main", "master", "remake" ]
   schedule:
@@ -11,6 +11,7 @@ on:
 jobs:
   analyze:
     name: Analyze
+    timeout-minutes: 20
     runs-on: ubuntu-latest
     permissions:
       actions: read

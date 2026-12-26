@@ -1,0 +1,43 @@
+{
+  "subscription": {
+    "region": "cn",
+    "quota_reply_ok": true,
+    "video_included": false
+  },
+  "mandarin_voices": {
+    "returned": 26,
+    "voice_id": "Chinese (Mandarin)_Reliable_Executive"
+  },
+  "mandarin_stream": {
+    "programs": [],
+    "streams": [
+      {
+        "codec_name": "mp3",
+        "sample_rate": "32000",
+        "channels": 1
+      }
+    ],
+    "format": {
+      "duration": "2.412000"
+    },
+    "strict_ffmpeg_decode": true
+  },
+  "mandarin_asr": {
+    "text_contains": "咖啡",
+    "matched_once": true,
+    "container": "WebVTT"
+  },
+  "text_stream": {
+    "model": "MiniMax-M3.1-Flash",
+    "response_received": true
+  },
+  "file_list": {
+    "exit": 0,
+    "returned_collection": true
+  },
+  "stream_repair": {
+    "original_behavior": "two copies of the same decoded audio in the provider stream",
+    "mitigation": "MiniMax T2A stream_options.exclude_aggregated_audio=true",
+    "duplicate_mandarin_audio_removed": true
+  }
+}

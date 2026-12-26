@@ -1,0 +1,17 @@
+{
+  "version": "0.3.5",
+  "python_tests": 43,
+  "preview": "safe-captions-preview.mp4",
+  "seconds": 6,
+  "strict_decode": "passed",
+  "packaged_dependency_rebuild": "byte-identical",
+  "chinese_frame_review": "readable, within margins; no missing glyphs observed",
+  "source": "existing MiniMax image and Mandarin voice; no new generation",
+  "not_verified": [
+    "Agensi buyer generation/billing/delivery",
+    "Hailuo video generation",
+    "creative acceptance",
+    "new listening review"
+  ],
+  "sha256": "95795c2b10dd20c6490cc9fe0b757e4d16e361ef7684b7d9d73b6b54602a9660"
+}

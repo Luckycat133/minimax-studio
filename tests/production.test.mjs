@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import { createProject, editLine, zipFiles } from '../js/dialogue-core.mjs';
-import { createProduction, parseProduction, assignVoice, fingerprint, buildSpeechRequest, attachTake, reviewTake, getLineState, validateWav, buildProductionExport, syncProject, restoreProductionArchive, readStoredZip } from '../js/production-core.mjs';
+import { createProject, editLine, MAX_INPUT_BYTES, zipFiles } from '../js/dialogue-core.mjs';
+import { createProduction, parseProduction, serializeProductionProject, assignVoice, fingerprint, buildSpeechRequest, attachTake, reviewTake, getLineState, validateWav, buildProductionExport, syncProject, restoreProductionArchive, readStoredZip } from '../js/production-core.mjs';
 import {ProductionQueue} from '../js/production-queue.mjs';
+import { previewDialogueImport } from '../js/dialogue-state.mjs';
 export function testWav(sample=500){const n=3200,data=new Uint8Array(44+n*2),v=new DataView(data.buffer);const text=(at,value)=>[...value].forEach((x,i)=>data[at+i]=x.charCodeAt(0));text(0,'RIFF');v.setUint32(4,data.length-8,true);text(8,'WAVE');text(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,32000,true);v.setUint32(28,64000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);text(36,'data');v.setUint32(40,n*2,true);for(let i=0;i<n;i++)v.setInt16(44+i*2,i%2?sample:-sample,true);return data;}
 function one(){return createProduction(createProject([{line_id:'L1',character:'甲',text:'你好',emotion:'平静',direction:'轻声'}]));}
 const cast=state=>assignVoice(state,'甲',{voice_id:'male-qn-qingse'});
@@ -90,6 +91,45 @@ test('workspace ZIP restores actual audio and review state without fabrication; 
   const corrupt=zip.slice();corrupt[60]^=1;assert.throws(()=>readStoredZip(corrupt));assert.throws(()=>readStoredZip(zip.slice(0,-1)));
 });
 
+
+test('production export keeps UTF-8 metadata at the import byte limit for JSON and workspace ZIP', async () => {
+  const draft = one();
+  assert.equal(serializeProductionProject(draft), JSON.stringify(draft, null, 2) + '\n');
+
+  const byteSize = value => new TextEncoder().encode(value).length;
+  const rows = Array.from({length: 330}, (_, index) => ({
+    line_id: 'L' + index, character: '甲', text: '台'.repeat(2000), direction: '',
+  }));
+  const makeState = () => createProduction(createProject(rows));
+  let toFill = MAX_INPUT_BYTES - byteSize(JSON.stringify(makeState(), null, 2));
+  assert.ok(toFill > 0 && toFill <= rows.length * 500);
+  for (const row of rows) {
+    const count = Math.min(500, toFill);
+    row.direction = 'x'.repeat(count);
+    toFill -= count;
+    if (!toFill) break;
+  }
+
+  const exact = makeState();
+  const json = serializeProductionProject(exact);
+  assert.equal(byteSize(json), MAX_INPUT_BYTES);
+  assert.ok(json.length < MAX_INPUT_BYTES, 'fixture measures UTF-8 bytes rather than JS characters');
+  assert.ok(!json.endsWith('\n'));
+  assert.deepEqual(previewDialogueImport(json, draft, draft.project).next, exact);
+
+  const backup = await buildProductionExport(exact, new Map(), {approvedOnly: false});
+  assert.equal(backup.files['project.json'], json);
+  const restored = await restoreProductionArchive(zipFiles(backup.files));
+  assert.deepEqual(restored.state, exact);
+
+  rows.at(-1).direction += 'x';
+  const oversized = makeState();
+  assert.equal(byteSize(JSON.stringify(oversized, null, 2)), MAX_INPUT_BYTES + 1);
+  assert.throws(() => serializeProductionProject(oversized), /2 MiB/);
+  assert.throws(() => previewDialogueImport(json + '\n', draft, draft.project), /2 MiB/);
+  await assert.rejects(buildProductionExport(oversized, new Map(), {approvedOnly: false}), /2 MiB/);
+});
+
 test('shared audio still validates every take and every restored ZIP member', async () => {
   const first = await attachTake(one(), 'L1', testWav());
   const second = await attachTake(first.state, 'L1', first.bytes);
@@ -144,4 +184,124 @@ test('queue batch dedup preserves recovery identity, order and retry of terminal
   queue.jobs[1].status='running';
   queue.add([{line_id:'L1',fingerprint:'a'}]);
   assert.equal(queue.jobs.length,5);
+});
+
+test('archive recovery checks the approved delivery copy even when take history is present', async () => {
+  const result = await attachTake(one(), 'L1', testWav());
+  const assets = new Map([[result.take.asset_id, result.bytes]]);
+  const state = reviewTake(result.state, result.take.take_id, 'approved', assets);
+  const { files } = await buildProductionExport(state, assets);
+  const delivery = result.take.filename;
+  const history = `takes/${result.take.take_id}.wav`;
+  // An ordinary archive edit can replace a deliverable with a different recording.
+  // zipFiles recalculates CRC, so project-level content binding must detect it.
+  const replaced = { ...files, [delivery]: testWav(600) };
+  await assert.rejects(restoreProductionArchive(zipFiles(replaced)), /工作包音频校验失败/);
+
+  // A legacy recovery containing only the delivery copy remains readable.
+  const deliveryOnly = { ...files };
+  delete deliveryOnly[history];
+  const restored = await restoreProductionArchive(zipFiles(deliveryOnly));
+  assert.deepEqual(restored.assets.get(result.take.asset_id), result.bytes);
+  assert.equal(getLineState(restored.state, 'L1', restored.assets).status, 'approved');
+});
+
+test('work package counts unique audio like restore, including repeated takes', async () => {
+  const limit = 100 * 1024 * 1024;
+  function largeWav(length, tag) {
+    const bytes = new Uint8Array(length);
+    bytes.set(testWav().subarray(0, 44));
+    const view = new DataView(bytes.buffer);
+    view.setUint32(4, length - 8, true);
+    view.setUint32(40, length - 44, true);
+    view.setInt16(44, tag, true);
+    return bytes;
+  }
+  let state = one();
+  const assets = new Map();
+  for (let tag = 1; tag <= 5; tag++) {
+    const added = await attachTake(state, 'L1', largeWav(limit / 5, tag));
+    state = added.state;
+    assets.set(added.take.asset_id, added.bytes);
+  }
+  const duplicate = await attachTake(state, 'L1', assets.values().next().value);
+  const draft = { approvedOnly: false };
+  const valid = await buildProductionExport(duplicate.state, assets, draft);
+  const historyPaths = valid.manifest.takes.map(take => take.archive_audio);
+  assert.equal(historyPaths.length, 6);
+  assert.equal(new Set(historyPaths).size, 6);
+  assert.ok(historyPaths.every(path => valid.files[path] instanceof Uint8Array));
+  const extra = await attachTake(state, 'L1', testWav(123));
+  assets.set(extra.take.asset_id, extra.bytes);
+  await assert.rejects(buildProductionExport(extra.state, assets, draft), /独立录音超过 100 MiB/);
+});
+
+test('take keeps hashed PCM when caller reuses its buffer', async () => {
+  const bytes = testWav();
+  const original = bytes.slice();
+  const pending = attachTake(one(), 'L1', bytes);
+  bytes[44] ^= 1;
+  const result = await pending;
+  assert.deepEqual(result.bytes, original);
+  const draft = await buildProductionExport(result.state, new Map([
+    [result.take.asset_id, result.bytes],
+  ]), { approvedOnly: false });
+  assert.deepEqual(draft.files['takes/' + result.take.take_id + '.wav'], original);
+});
+
+test('review cannot make a previously restorable draft too large to reopen', async () => {
+  const first = await attachTake(one(), 'L1', testWav());
+  const audio = new Map([[first.take.asset_id, first.bytes]]);
+  const rows = [first.state.project.lines[0], ...Array.from({length: 330}, (_,i) =>
+    ({line_id:'Extra'+i,character:'甲',text:'台'.repeat(2000),direction:''}))];
+  const stage = () => syncProject(first.state, createProject(rows));
+  const bytes = state => new TextEncoder().encode(JSON.stringify(state,null,2)).length;
+  let left = MAX_INPUT_BYTES - bytes(stage());
+  assert.ok(left > 1 && left <= 500 * (rows.length-1));
+  for (const row of rows.slice(1)) {
+    row.direction = 'x'.repeat(Math.min(left,500));
+    left -= row.direction.length;
+    if (!left) break;
+  }
+  const exact = stage();
+  assert.equal(bytes(exact), MAX_INPUT_BYTES);
+  // This is not a corrupt input: it is a valid, reopenable production draft.
+  assert.equal(parseProduction(serializeProductionProject(exact)).takes[0].review, 'pending');
+  for (const decision of ['approved','rejected']) {
+    assert.throws(() => reviewTake(exact, first.take.take_id, decision, audio), /2 MiB/);
+    assert.equal(exact.takes[0].review,'pending');
+  }
+  // One byte of room is enough for either transition, and its result round-trips.
+  const padded = rows.find(row=>row.direction?.startsWith('x'));
+  padded.direction = padded.direction.slice(1);
+  const fits = stage();
+  for (const decision of ['approved','rejected']) {
+    const reviewed = reviewTake(fits,first.take.take_id,decision,audio);
+    assert.equal(parseProduction(JSON.stringify(reviewed)).takes[0].review,decision);
+  }
+});
+
+test('production-core concurrent attachTake preserves distinct take numbers and validates WAV limits', async () => {
+  let current = cast(one());
+  const wavBytes = testWav();
+  const [a, b, c] = await Promise.all([
+    attachTake(current, 'L1', wavBytes, { getState: () => current }),
+    attachTake(current, 'L1', wavBytes, { getState: () => current }),
+    attachTake(current, 'L1', wavBytes, { getState: () => current })
+  ]);
+  const s1 = await attachTake(current, 'L1', wavBytes, { getState: () => current });
+  current = s1.state;
+  const s2 = await attachTake(current, 'L1', wavBytes, { getState: () => current });
+  current = s2.state;
+  const s3 = await attachTake(current, 'L1', wavBytes, { getState: () => current });
+  const numbers = [s1.take.take_id, s2.take.take_id, s3.take.take_id].map(tid => tid.slice(-4));
+  assert.deepEqual(numbers, ['0001', '0002', '0003']);
+  assert.equal(a.take.take_id, 'L1__r0001__t0001');
+  assert.equal(b.take.take_id, 'L1__r0001__t0001');
+  assert.equal(c.take.take_id, 'L1__r0001__t0001');
+
+  const emptyData = wavBytes.slice(0, 44);
+  new DataView(emptyData.buffer).setUint32(4, 36, true);
+  new DataView(emptyData.buffer).setUint32(40, 0, true);
+  assert.throws(() => validateWav(emptyData), /唯一有效音频区块/);
 });

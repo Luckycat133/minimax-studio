@@ -9,8 +9,25 @@ export const MODELS = ['speech-2.8-turbo','speech-2.8-hd'];
 export const EMOTIONS = ['', 'happy','sad','angry','fearful','disgusted','surprised','calm','fluent'];
 export const MAX_AUDIO_BYTES = 20 * 1024 * 1024;
 export const MAX_ARCHIVE_BYTES = 130 * 1024 * 1024;
+const MAX_UNIQUE_AUDIO_BYTES = 100 * 1024 * 1024;
 const fail = message => { throw new Error(message); };
-const clone = value => JSON.parse(JSON.stringify(value));
+export const DANGEROUS_KEYS = Object.freeze(['__proto__', 'constructor', 'prototype']);
+const DANGEROUS_KEY_SET = new Set(DANGEROUS_KEYS);
+const MAX_DANGEROUS_KEY_DEPTH = 32;
+export function hasDangerousKey(value, ancestors = new Set(), depth = 0) {
+  if (!value || typeof value !== 'object') return false;
+  if (depth > MAX_DANGEROUS_KEY_DEPTH || ancestors.has(value)) return true;
+  ancestors.add(value);
+  try {
+    if (Array.isArray(value)) return value.some(item => hasDangerousKey(item, ancestors, depth + 1));
+    for (const key of Object.getOwnPropertyNames(value)) {
+      if (DANGEROUS_KEY_SET.has(key) || hasDangerousKey(value[key], ancestors, depth + 1)) return true;
+    }
+    return false;
+  } finally {
+    ancestors.delete(value);
+  }
+}
 const freshCast = character => ({ character, voice_id:'', model:'speech-2.8-turbo', speed:1, pitch:0, emotion:'', pronunciation:[] });
 function normalizeCast(value) {
   const result = freshCast(String(value.character ?? '').trim());
@@ -28,10 +45,21 @@ function normalizeCast(value) {
   result.pronunciation = result.pronunciation.map(rule => rule.trim()).filter(Boolean);
   return result;
 }
-function sizeBound(state) { if (new TextEncoder().encode(JSON.stringify(state, null, 2)).length > MAX_INPUT_BYTES) fail('项目元数据已达 2 MiB，请导出备份并拆分项目'); return state; }
+export function serializeProductionProject(state) {
+  const json = JSON.stringify(state, null, 2);
+  const byteLength = new TextEncoder().encode(json).length;
+  if (byteLength > MAX_INPUT_BYTES) fail('项目元数据已达 2 MiB，请导出备份并拆分项目');
+  // A trailing newline is optional JSON whitespace; keep it only if the import limit allows it.
+  return byteLength === MAX_INPUT_BYTES ? json : json + '\n';
+}
+function sizeBound(state) { serializeProductionProject(state); return state; }
 export function createProduction(project = sampleProject()) {
   project = parseProject(JSON.stringify(project));
   return { schema_version:2, project, cast:[...new Set(project.lines.map(line => line.character))].map(freshCast), takes:[] };
+}
+export function migrateLegacyProject(input) {
+  // Nesting the script and adding the voice cast may push a valid v1 file over the v2 export limit.
+  return sizeBound(createProduction(parseProject(input)));
 }
 export function syncProject(state, project) {
   project = parseProject(JSON.stringify(project));
@@ -90,7 +118,9 @@ export async function audioDigest(bytes) {
   return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(value=>value.toString(16).padStart(2,'0')).join('');
 }
 export async function attachTake(state, id, bytes, options={}) {
-  const info=validateWav(bytes), sha256=await audioDigest(bytes);
+  if (!(bytes instanceof Uint8Array) || bytes.length < 44 || bytes.length > MAX_AUDIO_BYTES) validateWav(bytes);
+  const snapshot=new Uint8Array(bytes);
+  const info=validateWav(snapshot), sha256=await audioDigest(snapshot);
   state=options.getState ? options.getState() : state;
   const line=state.project.lines.find(item=>item.line_id===id); if (!line) fail('台词不存在');
   if (state.takes.length>=1000) fail('项目已达 1000 个试音版本，请先导出备份');
@@ -100,7 +130,7 @@ export async function attachTake(state, id, bytes, options={}) {
   if (!Number.isInteger(revision)||revision<1||revision>100) fail('试音版本号无效');
   const take_id=`${validateId(id)}__r${String(revision).padStart(4,'0')}__t${String(number).padStart(4,'0')}`;
   const take={take_id,line_id:id,revision,fingerprint:options.fingerprint ?? fingerprint(state,id),source:options.source==='minimax'?'minimax':'import',asset_id:sha256,filename:`audio/${take_id}.wav`,byte_length:info.byte_length,duration_ms:info.duration_ms,sha256,review:'pending'};
-  return {state:sizeBound({...state,takes:[...state.takes,take]}),take,bytes:new Uint8Array(bytes)};
+  return {state:sizeBound({...state,takes:[...state.takes,take]}),take,bytes:snapshot};
 }
 function hasAsset(available,take){
   if(!available.has(take.asset_id))return false;
@@ -148,12 +178,22 @@ export function reviewTake(state,take_id,decision,available=new Set()) {
   if (!['approved','rejected','pending'].includes(decision)) fail('审核状态无效');
   const selected=state.takes.find(take=>take.take_id===take_id); if (!selected) fail('试音版本不存在');
   if (decision==='approved'&&(!hasAsset(available,selected)||selected.fingerprint!==fingerprint(state,selected.line_id))) fail('音频缺失或与当前台词/配音设置不匹配，不能通过审核');
-  return {...state,takes:state.takes.map(take=>take.take_id===take_id?{...take,review:decision}:decision==='approved'&&take.line_id===selected.line_id&&take.fingerprint===selected.fingerprint&&take.review==='approved'?{...take,review:'pending'}:take)};
+  const takes = state.takes.map(take => {
+    if (take.take_id === take_id) return {...take, review:decision};
+    if (decision === 'approved' && take.line_id === selected.line_id &&
+        take.fingerprint === selected.fingerprint && take.review === 'approved') {
+      return {...take, review:'pending'};
+    }
+    return take;
+  });
+  // Validate the whole transition (including a possible demotion) before autosave.
+  return sizeBound({...state, takes});
 }
 export function parseProduction(input) {
   if (typeof input!=='string'||new TextEncoder().encode(input).length>MAX_INPUT_BYTES) fail('项目 JSON 最大 2 MiB');
   let data;try{data=JSON.parse(input);}catch{fail('项目 JSON 格式错误');}
-  if (data?.schema_version===1) return createProduction(parseProject(input));
+  if (hasDangerousKey(data)) fail('项目 JSON 包含非法键名');
+  if (data?.schema_version===1) return migrateLegacyProject(input);
   if (!data||data.schema_version!==2) fail('不支持的项目版本');
   let state=createProduction(data.project);
   if (!Array.isArray(data.cast) || data.cast.length !== state.cast.length) fail('角色配置不完整或重复');
@@ -183,12 +223,32 @@ async function verifyTakeAudio(take, bytes, errorPrefix, verifiedAssets) {
 
 export async function buildProductionExport(state,assets,options={}) {
   state=parseProduction(JSON.stringify(state));
-  assets=new Map([...assets].map(([id,bytes])=>{if(!(bytes instanceof Uint8Array))fail('音频缓存类型无效');return[id,new Uint8Array(bytes)];}));
+  assets = new Map(assets);
+  const referencedAssets = new Set();
+  let uniqueBytes = 0;
+  for (const take of state.takes) {
+    if (!assets.has(take.asset_id)) continue;
+    const bytes = assets.get(take.asset_id);
+    if (!(bytes instanceof Uint8Array)) fail('音频缓存类型无效');
+    if (referencedAssets.has(take.asset_id)) continue;
+    referencedAssets.add(take.asset_id);
+    uniqueBytes += bytes.byteLength;
+    if (uniqueBytes > MAX_UNIQUE_AUDIO_BYTES) fail('工作包独立录音超过 100 MiB，请拆分项目');
+  }
+  assets = new Map([...assets].filter(([id]) => referencedAssets.has(id)).map(([id, bytes]) => {
+    if (!(bytes instanceof Uint8Array)) fail('音频缓存类型无效');
+    return [id, new Uint8Array(bytes)];
+  }));
   const statuses = getProductionLineStates(state, assets);
   const missing=statuses.filter(item=>item.status!=='approved');
   if (options.approvedOnly!==false&&missing.length) fail(`无法最终交付：${missing.length} 条尚未通过当前版本审核（${missing.slice(0,5).map(item=>item.line.line_id).join('、')}）`);
-  const estimatedBytes=state.takes.reduce((sum,take)=>sum+(assets.has(take.asset_id)?take.byte_length:0),0)+statuses.reduce((sum,item)=>sum+(item.status==='approved'?item.take.byte_length:0),0);
-  if(estimatedBytes>128*1024*1024)fail('工作包音频超过 128 MiB，请拆分项目后导出');
+  const approvedAssets = new Set(statuses.filter(item => item.status === 'approved').map(item => item.take.asset_id));
+  const uniqueExportBytes = [...referencedAssets].reduce((sum, id) => {
+    const bytes = assets.get(id);
+    if (!bytes) return sum;
+    return sum + bytes.byteLength + (approvedAssets.has(id) ? bytes.byteLength : 0);
+  }, 0);
+  if (uniqueExportBytes > 128 * 1024 * 1024) fail('工作包音频超过 128 MiB，请拆分项目后导出');
   const files={},verified=new Set();
   for (const take of state.takes) {
     const bytes=assets.get(take.asset_id); if (!bytes) continue;
@@ -200,7 +260,7 @@ export async function buildProductionExport(state,assets,options={}) {
     if (status==='approved') files[take.filename]=assets.get(take.asset_id);
     return {line_id:line.line_id,revision:line.revision,character:line.character,text:line.text,status,audio:status==='approved'?take.filename:null,take_id:status==='approved'?take.take_id:null,sha256:status==='approved'?take.sha256:null};
   }),takes:state.takes.map(take=>({...take,archive_audio:verified.has(take.asset_id)?`takes/${take.take_id}.wav`:null})),warnings:missing.length?['DRAFT_INCOMPLETE: unresolved current lines are not included as deliverable audio.']:[]};
-  files['project.json']=JSON.stringify(state,null,2)+'\n';files['manifest.json']=JSON.stringify(manifest,null,2)+'\n';files['dialogue.csv']=toCSV(state.project);
+  files['project.json']=serializeProductionProject(state);files['manifest.json']=JSON.stringify(manifest,null,2)+'\n';files['dialogue.csv']=toCSV(state.project);
   files['README.txt']=`MiniMax Studio · 配音制作包\n${state.project.title}\n${missing.length?'草稿：仍有 '+missing.length+' 条未通过当前版本审核。':'全部当前台词已有通过审核的音频。'}\naudio/ 仅包含通过审核且哈希校验一致的当前交付音频。\ntakes/ 保留已找到的全部原始试音版本，包括过期和退回版本，不应直接用作交付。\nmanifest.json 的 audio=null 表示不能交付。JSON 是元数据备份，不内嵌音频。\n若恢复项目，请同时保留 ZIP 中音频；可重新导入 WAV 形成新的待审核版本。\n来源 import 为手动导入，minimax 为服务返回；不会使用静音替代缺失音频。\n`;
   // Match zipFiles exactly: end record, both headers/names, and every payload.
   // Audio alone can fit its cap while duplicated metadata makes the ZIP unrestorable.
@@ -235,9 +295,17 @@ export async function restoreProductionArchive(bytes){
   if(!files['project.json'])fail('工作包缺少 project.json');
   const state=parseProduction(decoder.decode(files['project.json'])),assets=new Map();let total=0;
   for(const take of state.takes){
-    const data=files[`takes/${take.take_id}.wav`]??files[take.filename];if(!data)continue;
+    const history=files[`takes/${take.take_id}.wav`],delivery=files[take.filename];
+    const data=history??delivery;if(!data)continue;
+    // An approved delivery copy must match its archived take even if history is preferred.
+    if (history && delivery) {
+      if (history.length !== delivery.length) fail('工作包音频校验失败：' + take.take_id);
+      for (let i = 0; i < history.length; i++) {
+        if (history[i] !== delivery[i]) fail('工作包音频校验失败：' + take.take_id);
+      }
+    }
     await verifyTakeAudio(take, data, '工作包音频校验失败：');
-    if(!assets.has(take.asset_id)){total+=data.length;if(total>100*1024*1024)fail('工作包独立录音超过 100 MiB，请拆分项目');assets.set(take.asset_id,data);}
+    if(!assets.has(take.asset_id)){total+=data.length;if(total>MAX_UNIQUE_AUDIO_BYTES)fail('工作包独立录音超过 100 MiB，请拆分项目');assets.set(take.asset_id,data);}
   }
   return {state,assets};
 }

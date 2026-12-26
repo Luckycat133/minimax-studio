@@ -1,8 +1,8 @@
 // Controlled local multimodal workbench. This entry point never calls a provider.
 import http from 'node:http';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { readFile, realpath } from 'node:fs/promises';
+import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   LOOPBACK_HTTP_OPTIONS,
@@ -10,6 +10,7 @@ import {
   isLoopbackHostValid,
   isSameLoopbackOrigin,
   readBoundedJson,
+  hasDangerousKey,
   readSafeStaticFile,
   attachBadRequestHandler,
   listenLoopback,
@@ -22,13 +23,14 @@ const MAX_OPERATIONS = 128;
 const MIN_TTL = 30 * 60 * 1000;
 const ID = '[0-9a-f]{32}';
 const ASSETS = new Set([
-  'index.html', 'css/styles.css', 'css/themes.css', 'js/polyfills.js',
-  'js/model-adapters.js', 'js/models.js', 'js/utils.js', 'js/templates.js',
-  'js/api.js', 'js/backend-api.js', 'js/workbench-mode.js', 'js/workbench-session.js',
-  'js/works-gallery.js', 'js/config-panel.js', 'js/result-viewer.js', 'js/studio-runner.js',
-  'js/app.js', 'dialogue.html', 'css/dialogue.css', 'js/dialogue.mjs',
-  'js/dialogue-core.mjs', 'js/dialogue-state.mjs', 'js/production-core.mjs',
-  'js/production-storage.mjs', 'js/production-queue.mjs',
+  'index.html', 'dialogue.html', 'llms.txt', 'llms-full.txt',
+  'css/dialogue.css', 'css/styles.css', 'css/components.css', 'css/themes.css',
+  'js/polyfills.js', 'js/model-adapters.js', 'js/models.js', 'js/utils.js',
+  'js/templates.js', 'js/api.js', 'js/backend-api.js', 'js/workbench-mode.js',
+  'js/workbench-session.js', 'js/works-gallery.js', 'js/config-panel.js',
+  'js/result-viewer.js', 'js/studio-runner.js', 'js/workbench-generation.js',
+  'js/app.js', 'js/dialogue.mjs', 'js/dialogue-core.mjs', 'js/dialogue-state.mjs',
+  'js/production-core.mjs', 'js/production-storage.mjs', 'js/production-queue.mjs',
 ]);
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 const inputField = Object.freeze({ chat: 'messages', image: 'prompt', video: 'prompt', speech: 'text', music: 'prompt', lyrics: 'prompt' });
@@ -74,12 +76,22 @@ export function createStudioServer({ now = Date.now, delayMs = 300, rootDir = RO
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     try {
       if (!isLoopbackHostValid(req, canonical) || (req.headers.origin !== undefined && !validOrigin(req))) return fail(res, 403, 'Forbidden origin or host.');
-      const path = req.url;
+      const rawUrl = req.url;
+      if (typeof rawUrl !== 'string' || !rawUrl.startsWith('/') || /[\\\u0000-\u001f]/.test(rawUrl) || rawUrl.includes('#')) return fail(res, 404, 'Not found.');
+      const queryIdx = rawUrl.indexOf('?');
+      const path = queryIdx < 0 ? rawUrl : rawUrl.slice(0, queryIdx);
+      if (path.includes('%') || path.includes('..')) return fail(res, 404, 'Not found.');
       if (path === '/api/health' && req.method === 'GET') return sendJson(res, 200, { service: 'minimax-studio-local', status: 'ok', mode: 'fixture', version: 1 });
       if (path === '/api/studio/operations' && req.method === 'POST') {
         if (!validOrigin(req)) return fail(res, 403, 'Generation requires same-origin access.');
         const body = await readJSON(req);
-        const { id, modality, params } = body || {};
+        if (!body || typeof body !== 'object' || Array.isArray(body) || hasDangerousKey(body)) {
+          return fail(res, 400, 'Invalid operation ID, modality, or input.');
+        }
+        const { id, modality, params } = body;
+        if (params !== undefined && (!params || typeof params !== 'object' || Array.isArray(params) || hasDangerousKey(params))) {
+          return fail(res, 400, 'Invalid operation ID, modality, or input.');
+        }
         const key = typeof modality === 'string' && Object.hasOwn(inputField, modality) ? inputField[modality] : undefined;
         const value = key && params && !Array.isArray(params)
           ? (modality === 'lyrics' && params.mode === 'edit' ? params.lyrics || params[key] : params[key]) : undefined;
@@ -112,20 +124,37 @@ export function createStudioServer({ now = Date.now, delayMs = 300, rootDir = RO
         if (!download) return sendJson(res, 200, data);
         if (data.status !== 'completed' || !Object.hasOwn(media, op.modality)) return fail(res, 409, 'Download is not available.');
         const [name, type] = media[op.modality];
-        const bytes = await readFile(join(ROOT, 'server', 'fixtures', name));
+        const fixturesRoot = await realpath(resolve(rootDir, 'server', 'fixtures'));
+        const candidate = resolve(fixturesRoot, name);
+        let resolved;
+        try {
+          resolved = await realpath(candidate);
+        } catch (error) {
+          if (error?.code === 'ENOENT') return fail(res, 404, 'Not found.');
+          throw error;
+        }
+        if (resolved !== candidate || (!resolved.startsWith(fixturesRoot + sep) && resolved !== fixturesRoot)) {
+          return fail(res, 404, 'Not found.');
+        }
+        const bytes = await readFile(resolved);
         res.writeHead(200, { 'Content-Type': type, 'Content-Length': bytes.length });
         return res.end(bytes);
       }
+      if (queryIdx >= 0) return fail(res, 404, 'Not found.');
       if (!['GET', 'HEAD'].includes(req.method)) return fail(res, 405, 'Method not allowed.');
-      const relative = path === '/' ? 'index.html' : path?.slice(1);
-      if (!path?.startsWith('/') || !ASSETS.has(relative)) return fail(res, 404, 'Not found.');
+      if (path.includes('?') || path.includes('%') || path.includes('..')) return fail(res, 404, 'Not found.');
+      const relative = path === '/' ? 'index.html' : path.slice(1);
+      if (!ASSETS.has(relative)) return fail(res, 404, 'Not found.');
       const asset = await readSafeStaticFile(rootDir, relative, { rethrowUnexpected: true });
       if (!asset) return fail(res, 404, 'Not found.');
-      res.writeHead(200, { 'Content-Type': `${asset.contentType}; charset=utf-8`, 'Content-Length': asset.content.length });
+      const contentType = /^(?:text\/|application\/(?:javascript|json))/.test(asset.contentType)
+        ? `${asset.contentType}; charset=utf-8`
+        : asset.contentType;
+      res.writeHead(200, { 'Content-Type': contentType, 'Content-Length': asset.content.length });
       res.end(req.method === 'HEAD' ? undefined : asset.content);
     } catch (error) {
       if (res.headersSent) return res.destroy();
-      fail(res, error.status || 500, error.status ? error.message : 'Controlled local service failed.');
+      fail(res, error.status || 500, error.status >= 400 && error.status < 500 ? error.message : 'Controlled local service failed.');
     }
   });
   attachBadRequestHandler(server);
@@ -133,11 +162,16 @@ export function createStudioServer({ now = Date.now, delayMs = 300, rootDir = RO
     async start(port = 4174) {
       if (started) throw new Error('Invalid port or service already started.');
       started = true;
-      const boundPort = await listenLoopback(server, port);
-      canonical = `127.0.0.1:${boundPort}`;
-      return `http://${canonical}`;
+      try {
+        const boundPort = await listenLoopback(server, port);
+        canonical = `127.0.0.1:${boundPort}`;
+        return `http://${canonical}`;
+      } catch (error) {
+        started = false;
+        throw error;
+      }
     },
-    async close() { await closeLoopback(server); }
+    async close() { await closeLoopback(server, { closeIdle: true }); }
   };
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

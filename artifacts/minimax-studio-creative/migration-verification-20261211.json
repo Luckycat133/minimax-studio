@@ -1,0 +1,9 @@
+{
+  "file_count": 76,
+  "all_migration_hashes": "matched",
+  "migrated_render": "byte-identical to previously reviewed safe preview",
+  "strict_decode": "passed",
+  "skill_symlinks": "same canonical source",
+  "source_commit": "5e59a46947e35c858ea8c51996312b1aa1a35b4f",
+  "date": "2026-12-11"
+}

@@ -1,0 +1,392 @@
+{
+  "version": 1,
+  "date": "2026-12-11",
+  "source": "<codex-workspace>/2026-11-20/minimax-studio-creative",
+  "destination": "artifacts/minimax-studio-creative",
+  "compatibility": "old path symlink to destination",
+  "files": [
+    {
+      "path": "agensi-buyer-authorization.jpg",
+      "bytes": 58134,
+      "sha256": "280b0414a5eb82135e018315c85df9a8440db79b6f1156d1d3c38b5c775b5960"
+    },
+    {
+      "path": "agensi-first-use-demo.jpg",
+      "bytes": 55303,
+      "sha256": "0b1ff00219d1fcc913f965b1778982300f429bde52bf4219cfcf4991b1aacd7e"
+    },
+    {
+      "path": "agensi-first-use-demo.mp4",
+      "bytes": 732733,
+      "sha256": "e56adaaab1f7a4437948e72bcd6a0df70bb7b16204260980f7c2d7454dbf0dd4"
+    },
+    {
+      "path": "agensi-listing-update.json",
+      "bytes": 2420,
+      "sha256": "45ded8f00fa15eb5a5a15647b173de9814e4fda7892d29220780fe6ef88bcce2"
+    },
+    {
+      "path": "agensi-v1.1-live.jpg",
+      "bytes": 558736,
+      "sha256": "994279cbe5e4df22c28a2429d11275817f3b3d180c136a7d19e2be42155d6b5f"
+    },
+    {
+      "path": "agensi-v1.1-submitted.jpg",
+      "bytes": 200972,
+      "sha256": "770a90036183157b833a6449fa549d71e8991327df8bde3b125ce2241d486e0e"
+    },
+    {
+      "path": "first-light-editable-sample.zip",
+      "bytes": 1662991,
+      "sha256": "368985b3c2b2f3520908a6d6acb4f8f52ed657c3f599f8a8d1703a05e8f1efed"
+    },
+    {
+      "path": "first-light-en-local-test.mp4",
+      "bytes": 969382,
+      "sha256": "9b1dbd25b4b259040c922d1696fca283b26c7daaeecc92484ee0addf3d37332e"
+    },
+    {
+      "path": "first-light-zh-local-test.mp4",
+      "bytes": 969899,
+      "sha256": "4494d608ae770f09d031697750686e95f4f86680e231a33caa731a1aa3189bb4"
+    },
+    {
+      "path": "health-check-20261120/agensi-payout-required.jpg",
+      "bytes": 263329,
+      "sha256": "bad8394af0b9389c13541ac39d2c191d2300b597b824fa396e292cff70953282"
+    },
+    {
+      "path": "health-check-20261120/agensi-submitted.jpg",
+      "bytes": 125630,
+      "sha256": "199175ffdff53d1bbb04981132d93bd01f9b578780d1bdfa5666f34ddb581100"
+    },
+    {
+      "path": "health-check-20261120/live-verification.json",
+      "bytes": 967,
+      "sha256": "aa683c232fcc5cb0f3e1ce332fa444934681a2c29de1e2eaaa38dec34eeb2be6"
+    },
+    {
+      "path": "health-check-20261120/mandarin-stream-verified.mp3",
+      "bytes": 39213,
+      "sha256": "227ee4b997f0e8a425f1285e033b7dad52a436a884e0a10af561839d16de206b"
+    },
+    {
+      "path": "health-check-20261120/mandarin-stream-verified.vtt",
+      "bytes": 81,
+      "sha256": "100981d2631873568cfcbe42d53c7923ba7746e840fa0f95aa4c1c666ee5b8be"
+    },
+    {
+      "path": "health-check-20261120/mandarin-stream.mp3",
+      "bytes": 79521,
+      "sha256": "fbc0fefd5f0b2ecd5d9c08746286f41a4943391dbbd99afdcb79698975ccac40"
+    },
+    {
+      "path": "health-check-20261120/mandarin-stream.vtt",
+      "bytes": 120,
+      "sha256": "b5d458b5e4689b116ad1a3299c635a858155d9d848438f20e7863fb45b33051f"
+    },
+    {
+      "path": "health-check-20261120/manifest.json",
+      "bytes": 703,
+      "sha256": "2d12cca278f6db350b14220881b98d17767294165688c29a60ebb795ea130294"
+    },
+    {
+      "path": "health-check-20261120/minimax-studio-creative-agensi-audited.zip",
+      "bytes": 16432,
+      "sha256": "2f93c3d4e10ab435b3c40d9e9cbf5c0f765adf37a10c4034eaeb03dfa03e58b9"
+    },
+    {
+      "path": "health-check-20261120/minimax-studio-creative-audited.zip",
+      "bytes": 24949,
+      "sha256": "3e1479e8353ec313638d510cfed19d476fae361f6a7617736107d21b2547745f"
+    },
+    {
+      "path": "health-check-20261120/mmx-health-live-samples.zip",
+      "bytes": 39283,
+      "sha256": "cb0c7380129ddc2ca2f530332ff53681428dfa92f55e7896fc8a94aef194dce3"
+    },
+    {
+      "path": "minimax-studio-creative-agensi-workflow-v2.zip",
+      "bytes": 19291,
+      "sha256": "330f212796dd5e8d3bfa09cef10c8c20ce7a84cb2c95006e5fbcb912a69a192b"
+    },
+    {
+      "path": "minimax-studio-creative-agensi.zip",
+      "bytes": 15191,
+      "sha256": "a72f36f9b784ceda2e432c6c54d79da1f639b54287a981b1cc6fa6e4e43ea429"
+    },
+    {
+      "path": "minimax-studio-creative-token-plan.zip",
+      "bytes": 22539,
+      "sha256": "99b1c342afd922e0bcd7ff1ca34690f7d7f1fc25ef47d6b8a24792bf4e26bd11"
+    },
+    {
+      "path": "mmx-token-plan-live/manifest.json",
+      "bytes": 1035,
+      "sha256": "48e4dece4b7bea3b14c5b5869572bd76f7b56d2750f33a349803f8b896f328ff"
+    },
+    {
+      "path": "mmx-token-plan-live/token-plan-image-edit.png",
+      "bytes": 943851,
+      "sha256": "6ae95b2f3097bf064791bbf891d29d936242813bc6f2ac14203a9bbd1b8fd6e9"
+    },
+    {
+      "path": "mmx-token-plan-live/token-plan-image.png",
+      "bytes": 1424339,
+      "sha256": "639146f78f032211b83b7474f2f84607d65e075c3260dab4f011c818cb97f9f9"
+    },
+    {
+      "path": "mmx-token-plan-live/token-plan-voice.srt",
+      "bytes": 61,
+      "sha256": "6112d1da8ab067198a590f96cf71a635d9ba5cf8c8e2b46ecb9bcdb4ece5be5d"
+    },
+    {
+      "path": "mmx-token-plan-live/token-plan-voice.wav",
+      "bytes": 137142,
+      "sha256": "56760f0a13936962d858d493fd7eac3fbecd14300250ae036b98def35ef61ad0"
+    },
+    {
+      "path": "mmx-token-plan-live/verification.json",
+      "bytes": 2266,
+      "sha256": "2a87b8bf752b74a25966a08fbf5839e30be10242c29dba695e10c579c430e1e6"
+    },
+    {
+      "path": "mmx-token-plan-live-results.zip",
+      "bytes": 2477240,
+      "sha256": "71da012ae918ec76dcb2f8c02092e70be3c80a89d8c47e4b0524b53a5a45047f"
+    },
+    {
+      "path": "quality-rework-20261211/audio/zh-01-r1.mp3",
+      "bytes": 39213,
+      "sha256": "227ee4b997f0e8a425f1285e033b7dad52a436a884e0a10af561839d16de206b"
+    },
+    {
+      "path": "quality-rework-20261211/captions/zh-r1.srt",
+      "bytes": 72,
+      "sha256": "1c1598c18283ae579c74644474f8d6c2bc5a1bbaa58d24c8192f9af89f1cbd61"
+    },
+    {
+      "path": "quality-rework-20261211/edit.json",
+      "bytes": 275,
+      "sha256": "6028af70e5d00436b192b07a6e602be7c11955efab8c0a4f0a0ef48a9ab1fa71"
+    },
+    {
+      "path": "quality-rework-20261211/editable-handoff.zip",
+      "bytes": 2356672,
+      "sha256": "d8e094534ff469fe22bf242819b726ff7b5fa3ab1d277e552753eed9e04af189"
+    },
+    {
+      "path": "quality-rework-20261211/frame-2s.png",
+      "bytes": 855995,
+      "sha256": "f2daa910911006059ac3de720b9d06c1966bca22a27c9a598198b330f31c80f5"
+    },
+    {
+      "path": "quality-rework-20261211/images/product-r1.png",
+      "bytes": 1424339,
+      "sha256": "639146f78f032211b83b7474f2f84607d65e075c3260dab4f011c818cb97f9f9"
+    },
+    {
+      "path": "quality-rework-20261211/mandarin-motion-preview.mp4",
+      "bytes": 873894,
+      "sha256": "994a9cfb6424cfa41a323fc9280961a62968a570b42446d28dc18d45a29ce1b6"
+    },
+    {
+      "path": "quality-rework-20261211/manifest.json",
+      "bytes": 1131,
+      "sha256": "01455c48181cb4488b3e5bc339e14a50595a2682f965307603140bd0aa7b5122"
+    },
+    {
+      "path": "quality-rework-20261211/minimax-studio-creative-0.3.5.zip",
+      "bytes": 29243,
+      "sha256": "cb55e9f99a3a94213c5ef60182c997b86d68e8e095f114665e928fa882e86191"
+    },
+    {
+      "path": "quality-rework-20261211/planning/recipe.md",
+      "bytes": 931,
+      "sha256": "58b3338a5d06a400b54f57c2b98d67676eac936aa89c8ac6b6d76888975e6fdd"
+    },
+    {
+      "path": "quality-rework-20261211/rebuilt-preview.mp4",
+      "bytes": 873894,
+      "sha256": "994a9cfb6424cfa41a323fc9280961a62968a570b42446d28dc18d45a29ce1b6"
+    },
+    {
+      "path": "quality-rework-20261211/rebuilt-safe-preview.mp4",
+      "bytes": 869459,
+      "sha256": "95795c2b10dd20c6490cc9fe0b757e4d16e361ef7684b7d9d73b6b54602a9660"
+    },
+    {
+      "path": "quality-rework-20261211/safe-captions-preview.mp4",
+      "bytes": 869459,
+      "sha256": "95795c2b10dd20c6490cc9fe0b757e4d16e361ef7684b7d9d73b6b54602a9660"
+    },
+    {
+      "path": "quality-rework-20261211/safe-frame-2s.png",
+      "bytes": 851261,
+      "sha256": "a14614484d9a33931630e0882eeac4a47e55b765a3591f8b5162738c0aac31f3"
+    },
+    {
+      "path": "quality-rework-20261211/unpacked/audio/zh-01-r1.mp3",
+      "bytes": 39213,
+      "sha256": "227ee4b997f0e8a425f1285e033b7dad52a436a884e0a10af561839d16de206b"
+    },
+    {
+      "path": "quality-rework-20261211/unpacked/captions/zh-r1.srt",
+      "bytes": 72,
+      "sha256": "1c1598c18283ae579c74644474f8d6c2bc5a1bbaa58d24c8192f9af89f1cbd61"
+    },
+    {
+      "path": "quality-rework-20261211/unpacked/edit.json",
+      "bytes": 275,
+      "sha256": "6028af70e5d00436b192b07a6e602be7c11955efab8c0a4f0a0ef48a9ab1fa71"
+    },
+    {
+      "path": "quality-rework-20261211/unpacked/images/product-r1.png",
+      "bytes": 1424339,
+      "sha256": "639146f78f032211b83b7474f2f84607d65e075c3260dab4f011c818cb97f9f9"
+    },
+    {
+      "path": "quality-rework-20261211/unpacked/manifest.json",
+      "bytes": 1890,
+      "sha256": "18f3c0b42833c02b741f679c18ecfd531d589a01ebc8a945e939dc31f5942bfe"
+    },
+    {
+      "path": "quality-rework-20261211/unpacked/planning/recipe.md",
+      "bytes": 931,
+      "sha256": "58b3338a5d06a400b54f57c2b98d67676eac936aa89c8ac6b6d76888975e6fdd"
+    },
+    {
+      "path": "quality-rework-20261211/unpacked/video/image-motion-r1.mp4",
+      "bytes": 893896,
+      "sha256": "50e60554fe9460d963bb73cb148e82dd78c5369223919be66ae379e5342d636d"
+    },
+    {
+      "path": "quality-rework-20261211/verification.json",
+      "bytes": 580,
+      "sha256": "c359235cd31e01c649237892d8949a6dfcb84785b0d4ba0236a6ecebb69fa374"
+    },
+    {
+      "path": "quality-rework-20261211/video/image-motion-r1.mp4",
+      "bytes": 893896,
+      "sha256": "50e60554fe9460d963bb73cb148e82dd78c5369223919be66ae379e5342d636d"
+    },
+    {
+      "path": "sample-project/audio/en-01-r1.wav",
+      "bytes": 124398,
+      "sha256": "b9424070161576f55413882dba97c4c94fdc9367d64e66cc5e9e0244fdc02b81"
+    },
+    {
+      "path": "sample-project/audio/en-02-r1.wav",
+      "bytes": 163640,
+      "sha256": "d383b00f56bfcf0cdb3b70452944d1b372edd419c2e41ab140ddb87767c86d5e"
+    },
+    {
+      "path": "sample-project/audio/en-03-r1.wav",
+      "bytes": 89238,
+      "sha256": "edad78fef0e6b0242ceae22a8b0211ab651ee04e9d2a6e33b5e155be24850e56"
+    },
+    {
+      "path": "sample-project/audio/music.wav",
+      "bytes": 960078,
+      "sha256": "cfdda1ba0bfd01dc621908fb1b608d6af27a9cd035d7952a2bb07d518dd6b659"
+    },
+    {
+      "path": "sample-project/audio/zh-01-r1.wav",
+      "bytes": 160874,
+      "sha256": "1b1659a7b253c09291aa921796eb4e35855202a2d1d5676441f91b15308cffcb"
+    },
+    {
+      "path": "sample-project/audio/zh-02-r1.wav",
+      "bytes": 137246,
+      "sha256": "24b6d96875d8ad808e3d6cb3771c2b706576c32b680525618b639e7909c4591a"
+    },
+    {
+      "path": "sample-project/audio/zh-02-r2.wav",
+      "bytes": 152044,
+      "sha256": "54c56b999c3a3b9a6437b06d364c7c8f63f15e53197289b8b86ff27da046cdf4"
+    },
+    {
+      "path": "sample-project/audio/zh-03-r1.wav",
+      "bytes": 115248,
+      "sha256": "16f2b3c711c1930fb682546a1a1d4657d7ea6ee725793ecc59e3523774ad11f9"
+    },
+    {
+      "path": "sample-project/captions/en-r1.srt",
+      "bytes": 181,
+      "sha256": "0e33b2f7e648bd57c63c662a3bd05cfa9df3ce447f0f7c9add95261d3bc7777d"
+    },
+    {
+      "path": "sample-project/captions/zh-r1.srt",
+      "bytes": 182,
+      "sha256": "ee72ce907cd31cbc31e090a4d61d4db5303eb145b0b3d42c2a49eb2565e46b55"
+    },
+    {
+      "path": "sample-project/captions/zh-r2.srt",
+      "bytes": 185,
+      "sha256": "4b6d6b44e74170ac750d0f77bf0cf6691ab478ddc306e0e52c6392961306c708"
+    },
+    {
+      "path": "sample-project/edits/en.json",
+      "bytes": 489,
+      "sha256": "6783a4f3b441feb482620885a10e7f96303dda527162d8da817313bf52b3e06f"
+    },
+    {
+      "path": "sample-project/edits/zh.json",
+      "bytes": 489,
+      "sha256": "04222ddd61b9a83c6fc81639c008a7af84f249197b5c9354d88a1e160ab1c78c"
+    },
+    {
+      "path": "sample-project/images/cup-cover.png",
+      "bytes": 9198,
+      "sha256": "5fec6d70a946f3c5f4fb45b27f3fc8ba27b2f394754804b532607393d98611ab"
+    },
+    {
+      "path": "sample-project/images/keyframe-01.png",
+      "bytes": 10121,
+      "sha256": "0d8bf168c7e9db13a5e42bfa3bd35717d48d49cc22dafcbd9bb5bed26830b311"
+    },
+    {
+      "path": "sample-project/images/keyframe-02.png",
+      "bytes": 8979,
+      "sha256": "d356024b18b9239ecde8d8f2bf92d21098a096a6a224458f3e7c5d0dc9acf160"
+    },
+    {
+      "path": "sample-project/images/keyframe-03.png",
+      "bytes": 11081,
+      "sha256": "625033b119a7119422832ffee34406f7f7c952043fe839141c3296e3136e987e"
+    },
+    {
+      "path": "sample-project/manifest.json",
+      "bytes": 4681,
+      "sha256": "540cc5751c11ba87578c19c9707dff222b45d14f422fc70e412789e061729518"
+    },
+    {
+      "path": "sample-project/planning/script.md",
+      "bytes": 428,
+      "sha256": "1631b2e873a89124b4db301fa7ffa33f94e7af0a657af24e82133a62e453d507"
+    },
+    {
+      "path": "sample-project/planning/shots.csv",
+      "bytes": 141,
+      "sha256": "53068e09ce4bd30278eb680a344fa505ebf4657e521009f41bb4df8d4dd62bae"
+    },
+    {
+      "path": "sample-project/video/shot-01.mp4",
+      "bytes": 68792,
+      "sha256": "efdd8071223606e6400265a460d46656cac37f0492f7f2e8386c0e9c49f09493"
+    },
+    {
+      "path": "sample-project/video/shot-02.mp4",
+      "bytes": 65467,
+      "sha256": "a6fa6697df3afc0a69b1e6020498597412ed1d821de02766e12e9950e44500d3"
+    },
+    {
+      "path": "sample-project/video/shot-03.mp4",
+      "bytes": 78524,
+      "sha256": "e3b8dd08d885163570542acd0e7d19057f8030268f703f87220d4f2ed9d2aa78"
+    }
+  ],
+  "total_files": 76,
+  "total_bytes": 25306387,
+  "result": "all original files byte-identical; old path resolves to destination"
+}

@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "title": "MiniMax Studio · Token Plan health check",
+  "items": [
+    {
+      "id": "live-result",
+      "kind": "analysis",
+      "status": "approved",
+      "path": "live-verification.json"
+    },
+    {
+      "id": "mandarin-voice",
+      "kind": "speech",
+      "status": "approved",
+      "path": "mandarin-stream-verified.mp3",
+      "language": "zh-CN",
+      "provider_model": "speech-2.8-turbo"
+    },
+    {
+      "id": "mandarin-transcript",
+      "kind": "transcript",
+      "status": "approved",
+      "path": "mandarin-stream-verified.vtt",
+      "language": "zh-CN",
+      "provider_model": "asr-1.0",
+      "depends_on": [
+        "mandarin-voice"
+      ]
+    }
+  ]
+}

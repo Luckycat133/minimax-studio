@@ -1,0 +1,86 @@
+{
+  "search": {
+    "ok": true,
+    "source_count": 10,
+    "domains": [
+      "www.minimax.cn",
+      "minimaxh3.ai",
+      "minimax-h3.io",
+      "www.minimax.io",
+      "minimax3.com",
+      "www.xuhui.gov.cn",
+      "design.minimax.io"
+    ]
+  },
+  "text": {
+    "ok": true,
+    "result": "一口唤醒好时光"
+  },
+  "vision": {
+    "ok": true,
+    "fields": [
+      "content",
+      "base_resp"
+    ],
+    "result": "{'content': '图中的物体和主要颜色如下：\\n\\n- 深绿色背景\\n- “FIRST LIGHT”文字：浅米白色\\n- 咖啡杯盖：浅米白色\\n- 咖啡杯上半部分：浅棕色\\n- 咖啡杯中部（咖啡液体）：深棕色\\n- 咖啡杯下半部分：浅棕色\\n- “COFFEE TO GO”文字：浅米白色\\n- “LOCAL STUDIO TEST”文字：浅橙黄色', 'base_resp': {'status_code': 0, 'status_msg': 'success'}}"
+  },
+  "speech": {
+    "ok": true,
+    "wav": {
+      "programs": [],
+      "streams": [
+        {
+          "codec_name": "pcm_s16le",
+          "codec_type": "audio",
+          "sample_rate": "32000",
+          "channels": 1
+        }
+      ],
+      "format": {
+        "duration": "2.124656"
+      }
+    },
+    "asr_ok": true,
+    "subtitle": "1\n00:00:00,180 --> 00:00:01,920\nGood morning, coffee to go."
+  },
+  "video_understanding": {
+    "ok": true,
+    "result": "一只斑点猫沿着跳水台奔跑后跃起，扑入泳池中溅起大片水花。"
+  },
+  "image": {
+    "ok": true,
+    "original": {
+      "programs": [],
+      "streams": [
+        {
+          "codec_name": "png",
+          "codec_type": "video",
+          "width": 768,
+          "height": 1360
+        }
+      ],
+      "format": {}
+    },
+    "edit_ok": true,
+    "edit": {
+      "programs": [],
+      "streams": [
+        {
+          "codec_name": "png",
+          "codec_type": "video",
+          "width": 768,
+          "height": 1024
+        }
+      ],
+      "format": {}
+    }
+  },
+  "verification_scope": {
+    "cli": "mmx-cli@1.0.29",
+    "region": "cn",
+    "credential_type": "subscription",
+    "video_generation": "not submitted: official quota panel says video is outside the current plan",
+    "cloud_music_generation": "not available on the subscription",
+    "voice_catalog": "system voice lookup succeeded"
+  }
+}

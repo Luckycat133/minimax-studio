@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {get} from 'node:http';
+import {get, request as httpRequest} from 'node:http';
 import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
 import {runInNewContext} from 'node:vm';
 import {createStudioServer} from '../server/studio-server.mjs';
 import * as wav from '../js/production-core.mjs';
+const {StudioOperationRunner} = createRequire(import.meta.url)('../js/studio-runner.js');
 
 const entries = [
   ['chat','messages'],['image','prompt'],['video','prompt'],['speech','text'],['music','prompt'],['lyrics','prompt']
@@ -243,4 +245,164 @@ test('workbench health classes are disjoint and never select Direct on failure',
   assert.equal(await resolveMode(page, fake(fixture, 'text/html')), 'unavailable');
   assert.equal(await resolveMode(page, async () => ({...okHealth(fixture), ok: false})), 'unavailable');
   assert.equal(await resolveMode(page, async () => ({...okHealth(fixture), json() { throw Error('bad JSON'); }})), 'unavailable');
+});
+
+function deferred() {
+  let resolve;
+  const promise = new Promise(done => {resolve = done;});
+  return {promise,resolve};
+}
+
+for (const scenario of ['completed','cancelled','initial-audio-failure']) {
+  test(`runner: delayed DELETE after polling (${scenario})`,{timeout:8000},async t=>{
+    let now = 0;
+    const server = createStudioServer({now:()=>now});
+    const origin = await server.start(0);
+    t.after(()=>server.close());
+    assert.match(origin,/^http:\/\/127\.0\.0\.1:/);
+    const operationId = id(90);
+    const operationPath = '/api/studio/operations/'+operationId;
+    const pollStarted=deferred(), releasePoll=deferred(), deleteReceived=deferred(), releaseDelete=deferred();
+    const posts=[], errors=[], toasts=[], renders=[];
+    let firstPoll=true, emptyCount=0, downloads=0, running=false, manualRecovery=false;
+    const API=runClient();
+    const localStudio=new API({
+      createId:()=>operationId, wait:async()=>{}, loadWav:async()=>wav,
+      request:async(path,init)=>{
+        const method=init.method || 'GET';
+        if (method==='POST') posts.push(path);
+        if (method==='GET' && path===operationPath && firstPoll) {
+          firstPoll=false;
+          pollStarted.resolve();
+          await releasePoll.promise;
+        }
+        if (path===operationPath+'/download') {
+          downloads++;
+          // One normal transient failure demonstrates both the lost good result
+          // regression and why a failed first presentation must remain recoverable.
+          if ((scenario==='completed' && downloads===2 && !manualRecovery) ||
+              (scenario==='initial-audio-failure' && downloads===1)) {
+            return Response.json({error:'fixture temporary download failure'},{status:503});
+          }
+        }
+        const response=await fetch(origin+path,{...init,headers:{...init.headers,Origin:origin}});
+        if (method==='DELETE') {
+          deleteReceived.resolve();
+          await releaseDelete.promise;
+        }
+        return response;
+      }
+    });
+    const runner=new StudioOperationRunner({
+      localStudio, onSetGenerating:value=>{running=value;}, isGenerating:()=>running,
+      getCurrentModel:()=> 'speech', onRenderResult:(_result,_params,audio)=>{renders.push(audio);},
+      onShowEmpty:()=>{emptyCount++;}, onRenderError:error=>errors.push(error),
+      onToast:text=>toasts.push(text)
+    });
+    const run=runner.start('speech',{text:'synthetic fixture voice'});
+    let cancel;
+    try {
+      await pollStarted.promise;
+      if (scenario!=='cancelled') now+=300;
+      cancel=runner.cancel();
+      await deleteReceived.promise;
+      releasePoll.resolve();
+      await run;
+      releaseDelete.resolve();
+      await cancel;
+      assert.equal(localStudio.remembered(),null);
+      assert.equal(running,false);
+      assert.deepEqual(posts,['/api/studio/operations']);
+      assert.equal(emptyCount,scenario==='cancelled'?1:0);
+      assert.equal(renders.length,scenario==='cancelled'?0:1);
+      assert.equal(downloads,({completed:1,cancelled:0,'initial-audio-failure':2})[scenario]);
+      assert.equal(toasts.length,1);
+      assert.equal(errors.length,scenario==='initial-audio-failure'?1:0);
+      if (scenario!=='cancelled') {
+        assert.equal(localStudio.last,operationId);
+        assert.equal(renders[0].type,'audio/wav');
+        assert.deepEqual(new Uint8Array(await renders[0].arrayBuffer()),
+          new Uint8Array(readFileSync(new URL('../server/fixtures/preview.wav',import.meta.url))));
+      }
+      if (scenario==='completed') {
+        manualRecovery=true;
+        await runner.resume();
+        assert.equal(renders.length,2,'explicit recovery can re-open the result');
+        assert.equal(downloads,2);
+        assert.equal(posts.length,1);
+      }
+    } finally {
+      releasePoll.resolve();
+      releaseDelete.resolve();
+      await Promise.allSettled([run,cancel]);
+    }
+  });
+}
+
+test('studio server recovers after failed start and rejects prototype-polluting body keys', async t => {
+  const server = createStudioServer();
+  await assert.rejects(() => server.start(-1));
+  let origin;
+  try { origin = await server.start(0); }
+  catch (error) { if (error.code === 'EPERM' || error.code === 'EACCES') { t.skip('Environment does not permit loopback listening.'); return; } throw error; }
+  t.after(() => server.close());
+  await assert.rejects(() => server.start(0));
+  const res = await fetch(origin + '/api/studio/operations', {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: id(99), modality: 'image', params: { prompt: 'x', constructor: 'bad' } })
+  });
+  assert.equal(res.status, 400);
+  const rawNested = await new Promise((resolve, reject) => {
+    const parsed = new URL(origin + '/api/studio/operations');
+    const payload = JSON.stringify({ id: id(100), modality: 'image', params: { prompt: 'ok', extra: { polluted: 1 } } }).replace('"polluted":1', '"__proto__":{"polluted":1}');
+    const req = httpRequest({
+      hostname: parsed.hostname,
+      port: parsed.port,
+      path: parsed.pathname,
+      method: 'POST',
+      headers: { Origin: origin, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }
+    }, r => { r.resume(); resolve(r.statusCode); });
+    req.on('error', reject);
+    req.end(payload);
+  });
+  assert.equal(rawNested, 400);
+});
+
+test('studio server enforces operation capacity, idempotency conflict, query stripping, and concurrent POSTs', async t => {
+  let now = 1000;
+  const server = createStudioServer({ now: () => now, delayMs: 0 });
+  const origin = await server.start(0);
+  t.after(() => server.close());
+
+  const postOp = (opId, prompt = 'hello') => fetch(`${origin}/api/studio/operations`, {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: opId, modality: 'image', params: { prompt } })
+  });
+
+  const firstId = id(201);
+  const first = await postOp(firstId, 'alpha');
+  assert.equal(first.status, 202);
+  const replay = await postOp(firstId, 'alpha');
+  assert.equal(replay.status, 200);
+  const conflict = await postOp(firstId, 'beta');
+  assert.equal(conflict.status, 409);
+
+  const healthWithQuery = await fetch(`${origin}/api/health?probe=1`);
+  assert.equal(healthWithQuery.status, 200);
+  const assetWithQuery = await fetch(`${origin}/js/utils.js?v=1`);
+  assert.equal(assetWithQuery.status, 404);
+
+  const batch = await Promise.all(
+    Array.from({ length: 127 }, (_, idx) => postOp(id(300 + idx), `p-${idx}`))
+  );
+  assert.ok(batch.every(r => r.status === 202));
+
+  const overflow = await postOp(id(999), 'overflow');
+  assert.equal(overflow.status, 429);
+
+  now += 30 * 60 * 1000;
+  const afterExpiry = await postOp(id(999), 'after-expiry');
+  assert.equal(afterExpiry.status, 202);
 });

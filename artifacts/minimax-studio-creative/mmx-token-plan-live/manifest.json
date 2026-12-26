@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "title": "MiniMax Studio · live subscription verification",
+  "items": [
+    {
+      "id": "verified-capabilities",
+      "kind": "analysis",
+      "status": "approved",
+      "path": "verification.json"
+    },
+    {
+      "id": "base-image",
+      "kind": "image",
+      "status": "approved",
+      "path": "token-plan-image.png",
+      "provider_model": "MiniMax-H3-Image"
+    },
+    {
+      "id": "edit-image",
+      "kind": "image",
+      "status": "approved",
+      "path": "token-plan-image-edit.png",
+      "depends_on": [
+        "base-image"
+      ],
+      "provider_model": "MiniMax-H3-Image"
+    },
+    {
+      "id": "organic-voice",
+      "kind": "speech",
+      "status": "approved",
+      "path": "token-plan-voice.wav",
+      "provider_model": "speech-2.8-turbo"
+    },
+    {
+      "id": "asr-subtitle",
+      "kind": "transcript",
+      "status": "approved",
+      "path": "token-plan-voice.srt",
+      "depends_on": [
+        "organic-voice"
+      ],
+      "provider_model": "asr-1.0"
+    }
+  ]
+}

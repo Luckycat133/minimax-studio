@@ -1,6 +1,9 @@
 // Shared loopback-only HTTP security guards, bounded JSON reader, and symlink-safe static asset loader.
 import { lstat, readFile, realpath } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
+import { DANGEROUS_KEYS, hasDangerousKey } from '../js/production-core.mjs';
+
+export { DANGEROUS_KEYS, hasDangerousKey };
 
 export const LOOPBACK_HTTP_OPTIONS = Object.freeze({
   maxHeaderSize: 8192,
@@ -19,19 +22,23 @@ export function sendJson(res, status, body) {
 }
 
 export function hasUniqueHeader(req, headerName) {
+  if (!Array.isArray(req?.rawHeaders) || typeof headerName !== 'string') return false;
   const target = headerName.toLowerCase();
-  return req.rawHeaders.filter((value, index) => index % 2 === 0 && value.toLowerCase() === target).length === 1;
+  return req.rawHeaders.filter((value, index) => (
+    index % 2 === 0 && typeof value === 'string' && value.toLowerCase() === target
+  )).length === 1;
 }
 
 export function isLoopbackHostValid(req, canonical, { allowIpv4Mapped = false } = {}) {
-  if (!hasUniqueHeader(req, 'host') || req.headers.host !== canonical) return false;
+  if (!hasUniqueHeader(req, 'host') || req?.headers?.host !== canonical) return false;
+  const remoteAddress = req?.socket?.remoteAddress;
   return allowIpv4Mapped
-    ? ['127.0.0.1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress)
-    : req.socket.remoteAddress === '127.0.0.1';
+    ? ['127.0.0.1', '::ffff:127.0.0.1'].includes(remoteAddress)
+    : remoteAddress === '127.0.0.1';
 }
 
 export function isSameLoopbackOrigin(req, canonical, { checkSecFetchSite = true } = {}) {
-  if (!hasUniqueHeader(req, 'origin') || req.headers.origin !== `http://${canonical}`) return false;
+  if (!hasUniqueHeader(req, 'origin') || req?.headers?.origin !== `http://${canonical}`) return false;
   if (checkSecFetchSite && req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') {
     return false;
   }
@@ -42,8 +49,17 @@ export async function readBoundedJson(req, { maxBytes, onUnsupportedMedia, onToo
   if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type'] || '') || req.headers['content-encoding']) {
     throw onUnsupportedMedia();
   }
-  if (Number(req.headers['content-length']) > maxBytes) {
-    throw onTooLarge();
+  const hasTransferEncoding = req.headers['transfer-encoding'] !== undefined;
+  const contentLengthRaw = req.headers['content-length'];
+  let expectedLength = null;
+  if (contentLengthRaw !== undefined) {
+    if (hasTransferEncoding || !hasUniqueHeader(req, 'content-length')) throw onInvalidJson();
+    const trimmed = String(contentLengthRaw).trim();
+    if (!/^\d+$/.test(trimmed)) throw onInvalidJson();
+    const length = Number(trimmed);
+    if (!Number.isSafeInteger(length)) throw onTooLarge();
+    if (length > maxBytes) throw onTooLarge();
+    expectedLength = length;
   }
   const parts = [];
   let size = 0;
@@ -58,6 +74,7 @@ export async function readBoundedJson(req, { maxBytes, onUnsupportedMedia, onToo
     parts.push(part);
   }
   if (oversized) throw onTooLarge();
+  if (expectedLength !== null && size !== expectedLength) throw onInvalidJson();
   try {
     return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(parts, size)));
   } catch {
@@ -68,16 +85,30 @@ export async function readBoundedJson(req, { maxBytes, onUnsupportedMedia, onToo
 export function staticMimeType(relative) {
   if (relative.endsWith('.html')) return 'text/html';
   if (relative.endsWith('.css')) return 'text/css';
-  return 'text/javascript';
+  if (relative.endsWith('.txt')) return 'text/plain';
+  if (relative.endsWith('.json')) return 'application/json';
+  if (relative.endsWith('.wav')) return 'audio/wav';
+  if (relative.endsWith('.png')) return 'image/png';
+  if (relative.endsWith('.mp4')) return 'video/mp4';
+  return 'application/javascript';
 }
 
 export async function readSafeStaticFile(rootDir, relative, { maxBytes = Infinity, rethrowUnexpected = false } = {}) {
   try {
+    if (typeof relative !== 'string' || relative.includes('\\') || relative.includes('\0')) return null;
+    const segments = relative.split('/');
+    if (!segments.length || segments.some(seg => !seg || seg === '.' || seg === '..')) return null;
     const base = await realpath(rootDir);
     const candidate = join(base, relative);
     const resolved = await realpath(candidate);
     const stats = await lstat(candidate);
-    if (resolved !== candidate || !stats.isFile() || stats.isSymbolicLink() || stats.size > maxBytes) {
+    if (
+      resolved !== candidate
+      || (resolved !== base && !resolved.startsWith(base + sep))
+      || !stats.isFile()
+      || stats.isSymbolicLink()
+      || stats.size > maxBytes
+    ) {
       return null;
     }
     const content = await readFile(resolved);
@@ -90,6 +121,7 @@ export async function readSafeStaticFile(rootDir, relative, { maxBytes = Infinit
 
 export function attachBadRequestHandler(server) {
   server.on('clientError', (_error, socket) => {
+    if (!socket || socket.destroyed) return;
     socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
   });
 }
@@ -99,11 +131,17 @@ export async function listenLoopback(server, port) {
     throw new Error('Invalid port or service already started.');
   }
   await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(port, '127.0.0.1', () => {
-      server.off('error', reject);
+    const onError = (error) => {
+      server.off('listening', onListening);
+      reject(error);
+    };
+    const onListening = () => {
+      server.off('error', onError);
       resolve();
-    });
+    };
+    server.once('error', onError);
+    server.once('listening', onListening);
+    server.listen(port, '127.0.0.1');
   });
   return server.address().port;
 }

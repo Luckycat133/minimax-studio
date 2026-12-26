@@ -302,15 +302,19 @@ def validate_image(source, size, extension):
     return source.read(2) == b"\xff\xd9"
 
 
+def reject_json_constant(value):
+    raise ValueError(f"non-standard JSON number: {value}")
+
+
 def validate_text(source, extension):
     content = source.read().decode("utf-8-sig")
     if not content.strip() or "\0" in content:
         return False
     if extension == ".json":
-        json.loads(content)
+        json.loads(content, parse_constant=reject_json_constant)
     if extension == ".csv":
         has_values = False
-        for row in csv.reader(io.StringIO(content), strict=True):
+        for row in csv.reader(io.StringIO(content, newline=""), strict=True):
             has_values = has_values or any(cell.strip() for cell in row)
         return has_values
     if extension == ".srt":

@@ -55,6 +55,7 @@ class StudioOperationRunner {
     this.onToast = onToast;
     this.controller = null;
     this.cancelling = false;
+    this.lastPresentation = null;
   }
 
   remembered() {
@@ -108,14 +109,16 @@ class StudioOperationRunner {
     if (state.status === 'cancelled') {
       this.localStudio.remember(null);
       this.onShowEmpty();
+      this.lastPresentation = { id: state.id };
       this.onToast?.('本地任务已取消', 'info');
       return;
     }
     if (state.status !== 'completed' || !_STUDIO_MODELS.isModelSupported(state.modality, true)) return;
     if (state.modality !== this.getCurrentModel()) this.onSwitchModel(state.modality);
-    this.onRenderResult(state.result, {}, audio);
+    this.onRenderResult(state.result, {}, audio, state.id);
     this.localStudio.rememberResult(state.id);
     this.localStudio.remember(null);
+    this.lastPresentation = { id: state.id };
     this.onToast?.('已取得本地演示结果', 'success');
   }
 
@@ -138,10 +141,13 @@ class StudioOperationRunner {
     const id = this.remembered();
     if (!id || this.cancelling) return;
     this.cancelling = true;
+    const previousPresentation = this.lastPresentation;
     this.updateActions();
     try {
       // Server decides whether cancellation or completion won.
       const state = await this.localStudio.cancel(id);
+      // Polling may have already shown this operation while DELETE was in flight.
+      if (this.lastPresentation !== previousPresentation && this.lastPresentation?.id === id) return;
       if (state.status === 'cancelled') this.controller?.abort();
       if (state.status === 'cancelled') this.presentState(state);
       else if (!this.isGenerating()) await this.run(() => Promise.resolve(state));

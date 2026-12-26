@@ -1,11 +1,25 @@
 class MiniMaxAPI {
+  static _redactCredentials(text) {
+    if (typeof text !== 'string' || !text) return text;
+    return text.replace(
+      /\b(?:Bearer\s+[A-Za-z0-9._~+/=-]{8,}|sk-[A-Za-z0-9_-]{12,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}(?:\.[A-Za-z0-9_-]{10,})?)\b/gi,
+      match => (/^bearer\s+/i.test(match) ? 'Bearer [REDACTED]' : '[REDACTED]')
+    );
+  }
+
+  static _createAbortError(cause) {
+    const err = new Error('请求已取消', cause ? { cause } : undefined);
+    err.name = 'AbortError';
+    return err;
+  }
+
   constructor() {
     this.baseUrl = 'https://api.minimaxi.com';
     this.apiKey = '';
   }
 
   setApiKey(key) {
-    this.apiKey = key;
+    this.apiKey = typeof key === 'string' ? key.trim() : '';
   }
 
   getApiKey() {
@@ -13,20 +27,48 @@ class MiniMaxAPI {
   }
 
   setBaseUrl(url) {
-    this.baseUrl = url;
+    if (typeof url !== 'string' || !url.trim()) {
+      throw new Error('无效的 API 地址');
+    }
+    let parsed;
+    try {
+      parsed = new URL(url.trim());
+    } catch {
+      throw new Error('无效的 API 地址');
+    }
+    if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:')
+        || parsed.username || parsed.password || parsed.search || parsed.hash) {
+      throw new Error('无效的 API 地址');
+    }
+    this.baseUrl = `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '');
   }
 
   async request(path, body, options = {}) {
     if (!this.apiKey) {
       throw new Error('请先配置 API Key');
     }
+    const externalSignal = options.signal;
+    if (externalSignal?.aborted) {
+      throw MiniMaxAPI._createAbortError(externalSignal.reason);
+    }
 
     const controller = new AbortController();
-    const timeout = options.timeout || 120000;
-    const timeoutId = setTimeout(() => controller.abort(), timeout);
+    let timedOut = false;
+    const timeout = Number.isFinite(options.timeout) && options.timeout > 0
+      ? options.timeout
+      : 120000;
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeout);
+    timeoutId.unref?.();
+
+    const onExternalAbort = () => controller.abort();
+    externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
 
     try {
-      const response = await fetch(`${this.baseUrl}${path}`, {
+      const normalizedPath = typeof path === 'string' && path.startsWith('/') ? path : `/${path || ''}`;
+      const response = await fetch(`${this.baseUrl}${normalizedPath}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -43,10 +85,10 @@ class MiniMaxAPI {
         try {
           const errorJson = JSON.parse(errorText);
           errorMsg = errorJson.base_resp?.status_msg || errorMsg;
-        } catch (e) {
-          // ignore parse error
+        } catch {
+          // Non-JSON upstream error payload falls back to HTTP status label.
         }
-        throw new Error(errorMsg);
+        throw new Error(MiniMaxAPI._redactCredentials(String(errorMsg)));
       }
 
       const data = await response.json().catch(error => {
@@ -58,47 +100,58 @@ class MiniMaxAPI {
       }
       return data;
     } catch (error) {
-      if (controller.signal.aborted) {
+      if (timedOut) {
         throw new Error('请求超时，生成结果未知', { cause: error });
+      }
+      if (externalSignal?.aborted || error?.name === 'AbortError' || error?.code === 'ABORT_ERR') {
+        if (error?.name === 'AbortError') throw error;
+        throw MiniMaxAPI._createAbortError(error);
+      }
+      if (error instanceof Error && typeof error.message === 'string') {
+        const sanitized = MiniMaxAPI._redactCredentials(error.message);
+        if (sanitized !== error.message) {
+          throw new Error(sanitized, { cause: error });
+        }
       }
       throw error;
     } finally {
       clearTimeout(timeoutId);
+      externalSignal?.removeEventListener('abort', onExternalAbort);
     }
   }
 
-  async generateImage(params) {
+  async generateImage(params, options = {}) {
     const config = MODEL_CONFIGS.image;
     const body = config.buildRequest(params);
-    const data = await this.request(config.apiPath, body);
+    const data = await this.request(config.apiPath, body, options);
     return config.parseResponse(data);
   }
 
-  async synthesizeSpeech(params) {
+  async synthesizeSpeech(params, options = {}) {
     const config = MODEL_CONFIGS.speech;
     const body = config.buildRequest(params);
-    const data = await this.request(config.apiPath, body);
+    const data = await this.request(config.apiPath, body, options);
     return config.parseResponse(data);
   }
 
-  async generateMusic(params) {
+  async generateMusic(params, options = {}) {
     const config = MODEL_CONFIGS.music;
     const body = config.buildRequest(params);
-    const data = await this.request(config.apiPath, body, { timeout: 180000 });
+    const data = await this.request(config.apiPath, body, { timeout: 180000, ...options });
     return config.parseResponse(data);
   }
 
-  async generateLyrics(params) {
+  async generateLyrics(params, options = {}) {
     const config = MODEL_CONFIGS.lyrics;
     const body = config.buildRequest(params);
-    const data = await this.request(config.apiPath, body);
+    const data = await this.request(config.apiPath, body, options);
     return config.parseResponse(data);
   }
 
-  async generateChat(params) {
+  async generateChat(params, options = {}) {
     const config = MODEL_CONFIGS.chat;
     const body = config.buildRequest(params);
-    const data = await this.request(config.apiPath, body);
+    const data = await this.request(config.apiPath, body, options);
     return config.parseResponse(data);
   }
 
@@ -120,10 +173,14 @@ class MiniMaxAPI {
 
   getMediaUrl(value) {
     if (typeof value !== 'string' || !/^(?:https?:\/\/|\/(?![\\/]))/i.test(value)) return null;
+    const locOrigin = typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : (globalThis.location?.origin || null);
+    if (value.startsWith('/') && !locOrigin) return null;
     try {
-      const url = new URL(value, window.location.origin);
+      const url = new URL(value, locOrigin || 'https://localhost');
       if (url.username || url.password) return null;
-      return url.protocol === 'https:' || (url.protocol === 'http:' && url.origin === window.location.origin)
+      return url.protocol === 'https:' || (url.protocol === 'http:' && Boolean(locOrigin) && url.origin === locOrigin)
         ? url.href
         : null;
     } catch {
@@ -132,15 +189,29 @@ class MiniMaxAPI {
   }
 
   downloadBlob(blob, filename) {
+    const doc = typeof document !== 'undefined' ? document : null;
+    if (!doc?.body) {
+      throw new Error('当前环境不支持文件下载');
+    }
     const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    const a = doc.createElement('a');
+    try {
+      a.href = url;
+      a.download = filename;
+      doc.body.appendChild(a);
+      a.click();
+    } finally {
+      if (a.parentNode) {
+        a.parentNode.removeChild(a);
+      }
+      const timer = setTimeout(() => URL.revokeObjectURL(url), 0);
+      timer.unref?.();
+    }
   }
 }
 
 const api = new MiniMaxAPI();
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { MiniMaxAPI, api };
+}

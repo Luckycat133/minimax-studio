@@ -44,16 +44,18 @@ export function createProject(rows, title = '未命名台词项目') {
   return withinSize({ schema_version: SCHEMA_VERSION, mode: 'offline', title: bounded(title, '项目名', 80), lines: uniqueRows(rows).map(newLine) });
 }
 export function currentFilename(line) { return `audio/${validateId(line.line_id)}__r${String(line.revision).padStart(4, '0')}.wav`; }
+function reviseLine(line, updated) {
+  if (FIELDS.every(field => updated[field] === line[field])) return line;
+  if (line.history.length >= 99) fail('该台词已达 100 个版本上限，请先导出备份');
+  const { history, ...previous } = line;
+  return { ...updated, revision: line.revision + 1, checks: 0, history: [...history, previous] };
+}
 export function editLine(project, id, changes) {
   let found = false;
   const lines = project.lines.map(line => {
     if (line.line_id !== id) return line;
     found = true;
-    const updated = normalizeRow({ ...line, ...changes, line_id: id });
-    if (FIELDS.every(field => updated[field] === line[field])) return line;
-    if (line.history.length >= 99) fail('该台词已达 100 个版本上限，请先导出备份');
-    const { history, ...previous } = line;
-    return { ...updated, revision: line.revision + 1, checks: 0, history: [...history, previous] };
+    return reviseLine(line, normalizeRow({ ...line, ...changes, line_id: id }));
   });
   if (!found) fail('找不到该台词');
   return withinSize({ ...project, lines });
@@ -71,17 +73,20 @@ export function checkLine(project, id) {
 }
 export function mergeRows(project, rows) {
   if (!Array.isArray(rows)) fail('导入数据必须是台词列表');
-  const normalized = uniqueRows(rows.map(row => ({ ...project.lines.find(line => line.line_id === row?.line_id), ...row })));
+  const indexed = new Map(project.lines.map((line, index) => [line.line_id, { line, index }]));
+  const normalized = uniqueRows(rows.map(row => ({ ...indexed.get(row?.line_id)?.line, ...row })));
   const existing = new Map(project.lines.map(line => [line.line_id.toLowerCase(), line.line_id]));
-  let next = project;
+  const lines = [...project.lines];
   for (const row of normalized) {
     const actualId = existing.get(row.line_id.toLowerCase());
     if (actualId && actualId !== row.line_id) fail(`ID 大小写冲突：${row.line_id} 与 ${actualId}`);
-    if (actualId) next = editLine(next, actualId, row);
-    else next = { ...next, lines: [...next.lines, newLine(row)] };
+    const prior = indexed.get(row.line_id);
+    if (prior) lines[prior.index] = reviseLine(prior.line, row);
+    else lines.push(newLine(row));
   }
-  if (next.lines.length > MAX_LINES) fail(`合并后超过 ${MAX_LINES} 条台词`);
-  return withinSize(next);
+  if (lines.length > MAX_LINES) fail(`合并后超过 ${MAX_LINES} 条台词`);
+  // A CSV preview is atomic. Check the complete staged project once, not per row.
+  return withinSize({ ...project, lines });
 }
 /** RFC 4180-style quoted CSV with BOM, CRLF and multiline fields. */
 export function parseCSV(input) {
@@ -89,7 +94,14 @@ export function parseCSV(input) {
   input = input.replace(/^\uFEFF/, '');
   const rows = []; let row = [], field = '', quoted = false, closed = false;
   const pushField = () => { row.push(field); field = ''; closed = false; };
-  const pushRow = () => { pushField(); if (row.some(value => value.trim())) rows.push(row); row = []; };
+  const pushRow = () => {
+    // Delimiters and quoted fields mark a record even if every cell is empty.
+    // Ignore only physical blank lines; validate explicit records below.
+    const explicitRecord = row.length > 0 || closed;
+    pushField();
+    if (explicitRecord || row[0].trim()) rows.push(row);
+    row = [];
+  };
   for (let i = 0; i < input.length; i++) {
     const c = input[i];
     if (quoted) {

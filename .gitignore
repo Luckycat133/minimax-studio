@@ -28,6 +28,9 @@ dist/
 build/
 _site/
 __pycache__/
+.ruff_cache/
+artifacts/
+test-screenshots/
 
 # Logs
 *.log

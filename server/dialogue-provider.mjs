@@ -1,5 +1,6 @@
 /** Guarded, process-local MiniMax adapter. Importing this module reads no credentials. */
 import { createHash, randomUUID } from 'node:crypto';
+import { hasDangerousKey } from './loopback-http.mjs';
 
 export const MINIMAX_ENDPOINT = 'https://api.minimax.cn/v1/t2a_v2';
 export const SUPPORTED_MODELS = Object.freeze(['speech-2.8-hd', 'speech-2.8-turbo']);
@@ -15,8 +16,13 @@ export class DialogueError extends Error {
   }
 }
 const invalid = message => { throw new DialogueError('invalid_request', message); };
-function freeze(value) {
-  if (value && typeof value === 'object') { for (const item of Object.values(value)) freeze(item); Object.freeze(value); }
+function freeze(value, visited = new WeakSet()) {
+  if (value && typeof value === 'object') {
+    if (visited.has(value)) return value;
+    visited.add(value);
+    for (const item of Object.values(value)) freeze(item, visited);
+    Object.freeze(value);
+  }
   return value;
 }
 function outcome(error, operationId) {
@@ -25,7 +31,7 @@ function outcome(error, operationId) {
 }
 
 export function validateGenerationRequest(input) {
-  if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => !FIELDS.includes(key))) invalid('Expected the supported generation fields only.');
+  if (!input || typeof input !== 'object' || Array.isArray(input) || hasDangerousKey(input) || Object.getOwnPropertyNames(input).some(key => !FIELDS.includes(key))) invalid('Expected the supported generation fields only.');
   const { operation_id, text, voice_id, model = SUPPORTED_MODELS[0], speed = 1, pitch = 0, emotion = '', pronunciation = [] } = input;
   if (typeof operation_id !== 'string' || !OPERATION.test(operation_id)) invalid('operation_id must be 1–128 ASCII letters, digits, dots, colons, underscores or hyphens.');
   if (typeof text !== 'string' || !text.trim() || text.length > LIMITS.text || CONTROL.test(text)) invalid('text must contain 1–2000 characters without unsupported control characters.');

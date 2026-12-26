@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "title": "First Light local motion preview",
+  "items": [
+    {
+      "id": "recipe",
+      "kind": "script",
+      "status": "approved",
+      "path": "planning/recipe.md",
+      "revision": 1,
+      "sha256": "58b3338a5d06a400b54f57c2b98d67676eac936aa89c8ac6b6d76888975e6fdd",
+      "bytes": 931
+    },
+    {
+      "id": "product",
+      "kind": "image",
+      "status": "approved",
+      "path": "images/product-r1.png",
+      "revision": 1,
+      "sha256": "639146f78f032211b83b7474f2f84607d65e075c3260dab4f011c818cb97f9f9",
+      "bytes": 1424339
+    },
+    {
+      "id": "shot-01",
+      "kind": "video",
+      "status": "approved",
+      "path": "video/image-motion-r1.mp4",
+      "depends_on": [
+        "product",
+        "recipe"
+      ],
+      "revision": 1,
+      "sha256": "50e60554fe9460d963bb73cb148e82dd78c5369223919be66ae379e5342d636d",
+      "bytes": 893896
+    },
+    {
+      "id": "zh-01",
+      "kind": "speech",
+      "status": "approved",
+      "path": "audio/zh-01-r1.mp3",
+      "language": "zh-CN",
+      "depends_on": [
+        "recipe"
+      ],
+      "revision": 1,
+      "sha256": "227ee4b997f0e8a425f1285e033b7dad52a436a884e0a10af561839d16de206b",
+      "bytes": 39213
+    },
+    {
+      "id": "captions-zh",
+      "kind": "captions",
+      "status": "approved",
+      "path": "captions/zh-r1.srt",
+      "language": "zh-CN",
+      "depends_on": [
+        "zh-01"
+      ],
+      "revision": 1,
+      "sha256": "1c1598c18283ae579c74644474f8d6c2bc5a1bbaa58d24c8192f9af89f1cbd61",
+      "bytes": 72
+    },
+    {
+      "id": "edit-zh",
+      "kind": "storyboard",
+      "status": "approved",
+      "path": "edit.json",
+      "depends_on": [
+        "shot-01",
+        "zh-01",
+        "captions-zh"
+      ],
+      "revision": 1,
+      "sha256": "6028af70e5d00436b192b07a6e602be7c11955efab8c0a4f0a0ef48a9ab1fa71",
+      "bytes": 275
+    }
+  ]
+}

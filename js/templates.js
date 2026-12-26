@@ -1,6 +1,31 @@
 const WORK_TYPE_LABELS = { image: '图片', speech: '语音', music: '音乐', lyrics: '歌词', chat: '对话' };
 
+const _TEMPLATE_UTILS = typeof Utils !== 'undefined'
+  ? Utils
+  : require('./utils.js');
+
 class Templates {
+  static _esc(value) {
+    return _TEMPLATE_UTILS.sanitizeHtml(String(value ?? ''));
+  }
+
+  static setContainerHtml(element, html) {
+    if (!element) return;
+    element.innerHTML = html;
+  }
+
+  static directModeWorksMessage() {
+    return '<div class="works-empty"><span class="works-empty-icon">📁</span><p>直接模式下作品管理功能不可用</p><p style="color:var(--text-muted);font-size:13px;margin-top:8px;">登录账号后可保存并管理历史作品</p></div>';
+  }
+
+  static loadingState(message = '加载中...') {
+    return `<div class="loading-spinner"></div><p>${Templates._esc(message)}</p>`;
+  }
+
+  static inlineErrorMessage(message) {
+    return `<div class="error-message">${Templates._esc(message)}</div>`;
+  }
+
   static quotaDisplay(quota) {
     if (!quota) return '';
     const q = quota;
@@ -17,7 +42,7 @@ class Templates {
       <div class="quota-item">
         <span class="quota-icon">${item.icon}</span>
         <span class="quota-label">${item.label}</span>
-        <span class="quota-value">${Utils.sanitizeHtml(String(item.used))}/${Utils.sanitizeHtml(String(item.limit))}</span>
+        <span class="quota-value">${Templates._esc(item.used)}/${Templates._esc(item.limit)}</span>
         <div class="quota-bar">
           <div class="quota-fill" style="width: ${pct}%"></div>
         </div>

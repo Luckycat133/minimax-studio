@@ -1,9 +1,10 @@
 const API_BASE = window.location.origin;
 
 class BackendAPI {
-  constructor() {
-    this.token = localStorage.getItem('auth_token') || '';
-    this.refreshToken = localStorage.getItem('refresh_token') || '';
+  constructor(storage = globalThis.localStorage) {
+    this._storage = storage;
+    this.token = this._readStorage('auth_token');
+    this.refreshToken = this._readStorage('refresh_token');
     this.csrfToken = '';
     this.csrfSession = '';
     this.user = null;
@@ -41,13 +42,28 @@ class BackendAPI {
     this._storeTokens(accessToken, refreshToken);
   }
 
+  _readStorage(key) {
+    try {
+      return this._storage?.getItem(key) || '';
+    } catch {
+      return '';
+    }
+  }
+
+  _writeStorage(key, value) {
+    try {
+      if (value) this._storage?.setItem(key, value);
+      else this._storage?.removeItem(key);
+    } catch {
+      // Ignore storage quota or opaque-origin errors.
+    }
+  }
+
   _storeTokens(accessToken, refreshToken) {
     this.token = accessToken;
     this.refreshToken = refreshToken || '';
-    if (this.token) localStorage.setItem('auth_token', this.token);
-    else localStorage.removeItem('auth_token');
-    if (this.refreshToken) localStorage.setItem('refresh_token', this.refreshToken);
-    else localStorage.removeItem('refresh_token');
+    this._writeStorage('auth_token', this.token);
+    this._writeStorage('refresh_token', this.refreshToken);
   }
 
   clearToken() {
@@ -77,10 +93,13 @@ class BackendAPI {
     if (!this.refreshToken) return false;
     if (!session.refresh) {
       session.refresh = this._refreshOnce(session).then(refreshed => {
-        // A failed refresh may have rotated the server token before losing
-        // its response. Keep its result until the session is invalidated.
-        if (refreshed) session.refresh = null;
+        // Clear failed refresh promises so transient failures do not pin stale state.
+        session.refresh = null;
         return refreshed;
+      }).catch(error => {
+        session.refresh = null;
+        console.warn('Token refresh failed:', error?.message || error);
+        return false;
       });
     }
     return session.refresh;
@@ -105,14 +124,34 @@ class BackendAPI {
     }
   }
 
+  static _isAbortError(error) {
+    return Boolean(error && (error.name === 'AbortError' || error.code === 'ABORT_ERR'));
+  }
+
+  static _assertResponsePayload(response, data, method) {
+    if (method !== 'HEAD' && response.status !== 204
+        && (!data || typeof data !== 'object' || Array.isArray(data))) {
+      throw new Error('后台返回了无效的响应数据');
+    }
+    return data;
+  }
+
+  static _mapHttpError(response, data, messageOverride) {
+    const fallback = response.status === 401 && data?.code === 'ACCOUNT_LOCKED'
+      ? '账户已被锁定' : '请求失败';
+    const error = new Error(messageOverride || data?.error || fallback);
+    error.code = data?.code;
+    error.status = response.status;
+    error.quota = data?.quota;
+    return error;
+  }
+
   _expireSession(session) {
     if (this._authSession !== session) return;
     this.clearToken();
     this.user = null;
-    if (typeof app !== 'undefined' && app) {
-      app.user = null;
-      app.updateAuthUI(false);
-      app.showAuthModal();
+    if (typeof this.onSessionExpired === 'function') {
+      this.onSessionExpired();
     }
   }
 
@@ -150,8 +189,11 @@ class BackendAPI {
           replayed = true;
           if (await this._tryRefreshToken(session, version)) continue;
           this._expireSession(session);
-          error.message = '登录已过期，请重新登录';
-          throw error;
+          throw BackendAPI._mapHttpError(
+            { status: error.status },
+            { code: error.code, quota: error.quota },
+            '登录已过期，请重新登录'
+          );
         }
 
         // Only reads can repeat after an ambiguous network or server failure.
@@ -178,7 +220,8 @@ class BackendAPI {
     try {
       ({ response, data } = await this._readJSON(path, config));
     } catch (error) {
-      if (!options.signal?.aborted && (error.name === 'TypeError' || error.name === 'NetworkError')) {
+      if (!options.signal?.aborted && !BackendAPI._isAbortError(error)
+          && (error.name === 'TypeError' || error.name === 'NetworkError')) {
         const networkError = new Error('网络连接失败，请检查网络设置', { cause: error });
         networkError.networkFailure = true;
         throw networkError;
@@ -187,20 +230,10 @@ class BackendAPI {
     }
 
     if (response.ok) {
-      if (options.method !== 'HEAD' && response.status !== 204
-          && (!data || typeof data !== 'object' || Array.isArray(data))) {
-        throw new Error('后台返回了无效的响应数据');
-      }
-      return data;
+      return BackendAPI._assertResponsePayload(response, data, options.method);
     }
 
-    const fallback = response.status === 401 && data?.code === 'ACCOUNT_LOCKED'
-      ? '账户已被锁定' : '请求失败';
-    const error = new Error(data?.error || fallback);
-    error.code = data?.code;
-    error.status = response.status;
-    error.quota = data?.quota;
-    throw error;
+    throw BackendAPI._mapHttpError(response, data);
   }
 
   async _readJSON(path, options = {}) {
@@ -264,8 +297,8 @@ class BackendAPI {
         method: 'POST',
         body: { refreshToken: this.refreshToken }
       });
-    } catch (e) {
-      // ignore
+    } catch (error) {
+      console.warn('Logout request failed:', error?.message || error);
     }
     this.clearToken();
     this.user = null;
@@ -274,8 +307,8 @@ class BackendAPI {
   async logoutAll() {
     try {
       await this.request('/api/auth/logout-all', { method: 'POST' });
-    } catch (e) {
-      // ignore
+    } catch (error) {
+      console.warn('Logout-all request failed:', error?.message || error);
     }
     this.clearToken();
     this.user = null;

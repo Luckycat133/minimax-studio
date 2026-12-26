@@ -1,0 +1,218 @@
+{
+  "version": 1,
+  "title": "First Light · 15-second local acceptance sample",
+  "items": [
+    {
+      "id": "script",
+      "kind": "script",
+      "status": "approved",
+      "path": "planning/script.md",
+      "revision": 2
+    },
+    {
+      "id": "boards",
+      "kind": "storyboard",
+      "status": "approved",
+      "path": "planning/shots.csv",
+      "revision": 1
+    },
+    {
+      "id": "cup-cover",
+      "kind": "image",
+      "status": "approved",
+      "path": "images/cup-cover.png",
+      "revision": 1,
+      "provider_model": "local-ffmpeg"
+    },
+    {
+      "id": "keyframe-01",
+      "kind": "image",
+      "status": "approved",
+      "path": "images/keyframe-01.png",
+      "revision": 1,
+      "provider_model": "local-ffmpeg",
+      "depends_on": [
+        "boards"
+      ]
+    },
+    {
+      "id": "shot-01",
+      "kind": "video",
+      "status": "approved",
+      "path": "video/shot-01.mp4",
+      "revision": 1,
+      "provider_model": "local-ffmpeg",
+      "depends_on": [
+        "keyframe-01"
+      ]
+    },
+    {
+      "id": "keyframe-02",
+      "kind": "image",
+      "status": "approved",
+      "path": "images/keyframe-02.png",
+      "revision": 1,
+      "provider_model": "local-ffmpeg",
+      "depends_on": [
+        "boards"
+      ]
+    },
+    {
+      "id": "shot-02",
+      "kind": "video",
+      "status": "approved",
+      "path": "video/shot-02.mp4",
+      "revision": 1,
+      "provider_model": "local-ffmpeg",
+      "depends_on": [
+        "keyframe-02"
+      ]
+    },
+    {
+      "id": "keyframe-03",
+      "kind": "image",
+      "status": "approved",
+      "path": "images/keyframe-03.png",
+      "revision": 1,
+      "provider_model": "local-ffmpeg",
+      "depends_on": [
+        "boards"
+      ]
+    },
+    {
+      "id": "shot-03",
+      "kind": "video",
+      "status": "approved",
+      "path": "video/shot-03.mp4",
+      "revision": 1,
+      "provider_model": "local-ffmpeg",
+      "depends_on": [
+        "keyframe-03"
+      ]
+    },
+    {
+      "id": "music",
+      "kind": "music",
+      "status": "approved",
+      "path": "audio/music.wav",
+      "revision": 1,
+      "provider_model": "local-synthetic"
+    },
+    {
+      "id": "zh-01",
+      "kind": "speech",
+      "status": "approved",
+      "path": "audio/zh-01-r1.wav",
+      "revision": 1,
+      "language": "zh-CN",
+      "provider_model": "macOS-system-voice"
+    },
+    {
+      "id": "zh-02",
+      "kind": "speech",
+      "status": "approved",
+      "path": "audio/zh-02-r2.wav",
+      "revision": 2,
+      "language": "zh-CN",
+      "provider_model": "macOS-system-voice"
+    },
+    {
+      "id": "zh-03",
+      "kind": "speech",
+      "status": "approved",
+      "path": "audio/zh-03-r1.wav",
+      "revision": 1,
+      "language": "zh-CN",
+      "provider_model": "macOS-system-voice"
+    },
+    {
+      "id": "captions-zh",
+      "kind": "captions",
+      "status": "approved",
+      "path": "captions/zh-r2.srt",
+      "revision": 2,
+      "language": "zh-CN",
+      "depends_on": [
+        "zh-01",
+        "zh-02",
+        "zh-03"
+      ]
+    },
+    {
+      "id": "edit-zh",
+      "kind": "storyboard",
+      "status": "approved",
+      "path": "edits/zh.json",
+      "revision": 1,
+      "language": "zh-CN",
+      "depends_on": [
+        "shot-01",
+        "shot-02",
+        "shot-03",
+        "zh-01",
+        "zh-02",
+        "zh-03",
+        "music",
+        "captions-zh"
+      ]
+    },
+    {
+      "id": "en-01",
+      "kind": "speech",
+      "status": "approved",
+      "path": "audio/en-01-r1.wav",
+      "revision": 1,
+      "language": "en-US",
+      "provider_model": "macOS-system-voice"
+    },
+    {
+      "id": "en-02",
+      "kind": "speech",
+      "status": "approved",
+      "path": "audio/en-02-r1.wav",
+      "revision": 1,
+      "language": "en-US",
+      "provider_model": "macOS-system-voice"
+    },
+    {
+      "id": "en-03",
+      "kind": "speech",
+      "status": "approved",
+      "path": "audio/en-03-r1.wav",
+      "revision": 1,
+      "language": "en-US",
+      "provider_model": "macOS-system-voice"
+    },
+    {
+      "id": "captions-en",
+      "kind": "captions",
+      "status": "approved",
+      "path": "captions/en-r1.srt",
+      "revision": 1,
+      "language": "en-US",
+      "depends_on": [
+        "en-01",
+        "en-02",
+        "en-03"
+      ]
+    },
+    {
+      "id": "edit-en",
+      "kind": "storyboard",
+      "status": "approved",
+      "path": "edits/en.json",
+      "revision": 1,
+      "language": "en-US",
+      "depends_on": [
+        "shot-01",
+        "shot-02",
+        "shot-03",
+        "en-01",
+        "en-02",
+        "en-03",
+        "music",
+        "captions-en"
+      ]
+    }
+  ]
+}
