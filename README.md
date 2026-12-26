@@ -52,7 +52,7 @@ historical works backend.
 
 ## Start the voice workspace
 
-With Node 20+, no runtime installation or credentials:
+With Node 22+, no runtime installation or credentials:
 
 ```sh
 npm run dialogue
