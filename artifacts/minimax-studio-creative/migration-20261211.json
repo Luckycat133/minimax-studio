@@ -1,8 +1,8 @@
 {
   "version": 1,
   "date": "2026-12-11",
-  "source": "/Users/jack/Documents/Codex/2026-11-20/minimax-studio-creative",
-  "destination": "/Users/jack/Documents/DevProjects/minimax-studio/artifacts/minimax-studio-creative",
+  "source": "<codex-workspace>/2026-11-20/minimax-studio-creative",
+  "destination": "artifacts/minimax-studio-creative",
   "compatibility": "old path symlink to destination",
   "files": [
     {
