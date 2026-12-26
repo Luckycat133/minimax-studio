@@ -88,7 +88,7 @@ def build_offline(destination: Path, root: Path = ROOT) -> None:
     )
     safe_css = _escape_inline_terminator(css, "style")
     safe_script = _escape_inline_terminator(script, "script")
-    html, stylesheet_count = re.subn(r'  <link rel="stylesheet"[^>]+>\n', "", html)
+    html, stylesheet_count = re.subn(r'^[ \t]*<link rel="stylesheet"[^>]+>\r?\n?', '', html, flags=re.MULTILINE)
     if stylesheet_count < 1:
         raise ValueError("Missing required anchor in dialogue.html: stylesheet link")
     html = _replace_exact(html, "connect-src 'self'", "connect-src 'none'", "connect-src 'self'")

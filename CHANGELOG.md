@@ -11,8 +11,8 @@ at `0.1.0`.
 ## [Unreleased]
 
 ### Changed
-- Align `server/studio-server.mjs` static asset allowlist (`ASSETS`) with the 28-file Pages allowlist in `scripts/build_pages.py`.
-- Decouple `server/loopback-http.mjs` from browser `js/production-core.mjs` by owning `hasDangerousKey` directly in the loopback security guard module.
+- Align `server/studio-server.mjs` static asset allowlist (`ASSETS`) with the 29-file Pages allowlist in `scripts/build_pages.py`.
+- Re-export `DANGEROUS_KEYS` and `hasDangerousKey` in `server/loopback-http.mjs` from `js/production-core.mjs` for shared loopback prototype-key validation.
 - Inject storage access in `BackendAPI` (`js/backend-api.js`) and remove the implicit global `app` fallback on session expiry.
 - Harden loopback HTTP `Content-Length` framing, recursive prototype-key checks, `Utils.showToast` timer cleanup, and fail-closed anchors in `scripts/build_offline.py` (`b17fe4f`, `2c4b8f8`, `2311a79`, `655bde7`, `f355fb3`).
 - Decompose `js/app.js` into focused modules (`config-panel.js`, `result-viewer.js`, `studio-runner.js`, `workbench-session.js`, `works-gallery.js`), separate `model-adapters.js` from `models.js`, and extract `dialogue-state.mjs`.

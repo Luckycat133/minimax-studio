@@ -72,8 +72,10 @@ export function createStudioServer({ now = Date.now, delayMs = 300, rootDir = RO
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Security-Policy', CSP);
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     try {
       if (!isLoopbackHostValid(req, canonical) || (req.headers.origin !== undefined && !validOrigin(req))) return fail(res, 403, 'Forbidden origin or host.');
       const rawUrl = req.url;
