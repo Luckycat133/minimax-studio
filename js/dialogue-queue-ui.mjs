@@ -50,9 +50,9 @@ export function createDialogueQueueController(deps) {
     $('queue-start-btn').disabled = !service.enabled || unpersistedQueue || meta.running || !summary.waiting; $('queue-pause-btn').disabled = !meta.running;
     $('queue-list').replaceChildren();
     const { visible, hiddenCount } = selectVisibleQueueJobs(jobs);
-    if (hiddenCount > 0) $('queue-list').append(node('p', 'muted-note', \`显示全部异常任务及最近 30 个其他任务；另有 \${hiddenCount} 个任务保留在队列中。\`));
+    if (hiddenCount > 0) $('queue-list').append(node('p', 'muted-note', `显示全部异常任务及最近 30 个其他任务；另有 ${hiddenCount} 个任务保留在队列中。`));
     for (const job of visible) {
-      const row = node('div', 'queue-row'), left = node('div'); left.append(node('span', '', \`\${job.line_id} · \${QUEUE_JOB_LABELS[job.status]}\`));
+      const row = node('div', 'queue-row'), left = node('div'); left.append(node('span', '', `${job.line_id} · ${QUEUE_JOB_LABELS[job.status]}`));
       if (job.error) left.append(node('p', 'error', job.error)); row.append(left);
       if (['failed', 'uncertain', 'stale', 'cancelled'].includes(job.status)) {
         const controls = node('div', 'take-actions');
@@ -106,7 +106,7 @@ export function createDialogueQueueController(deps) {
     const payload = job.recover_only ? null : buildSpeechRequest(production, job.line_id, job.operation_id);
     let response, result;
     try {
-      response = await fetch(job.recover_only ? \`/api/dialogue/result?operation_id=\${encodeURIComponent(job.operation_id)}\` : '/api/dialogue/generate', job.recover_only ? { cache: 'no-store', signal } : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal });
+      response = await fetch(job.recover_only ? `/api/dialogue/result?operation_id=${encodeURIComponent(job.operation_id)}` : '/api/dialogue/generate', job.recover_only ? { cache: 'no-store', signal } : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal });
       checkCurrent?.();
       result = await response.json();
       checkCurrent?.();
@@ -114,7 +114,7 @@ export function createDialogueQueueController(deps) {
       checkCurrent?.();
       const error = new Error('服务响应未完整接收；先恢复上次结果，不要直接另发请求'); error.uncertain = true; throw error;
     }
-    if (!response.ok || result.error) { const error = new Error(result.error?.message || \`生成失败 (\${response.status})\`); error.uncertain = Boolean(result.error?.uncertain) || job.recover_only; throw error; }
+    if (!response.ok || result.error) { const error = new Error(result.error?.message || `生成失败 (${response.status})`); error.uncertain = Boolean(result.error?.uncertain) || job.recover_only; throw error; }
     try {
       if (result.operation_id !== job.operation_id || result.audio?.format !== 'wav' || typeof result.audio.base64 !== 'string' || result.audio.base64.length > 28 * 1024 * 1024) throw new Error('服务未返回本次请求的有效 WAV');
       const bytes = Uint8Array.from(atob(result.audio.base64), character => character.charCodeAt(0));
@@ -125,7 +125,7 @@ export function createDialogueQueueController(deps) {
       checkCurrent?.();
     } catch (cause) {
       checkCurrent?.();
-      const error = new Error(\`\${cause.message}；生成可能已完成，请恢复上次结果\`); error.uncertain = true; throw error;
+      const error = new Error(`${cause.message}；生成可能已完成，请恢复上次结果`); error.uncertain = true; throw error;
     }
     await refreshService(checkCurrent);
     checkCurrent?.();

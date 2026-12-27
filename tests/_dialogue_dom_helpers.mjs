@@ -48,4 +48,12 @@ function castFixture(names = castNames) {
   const rows = names.map((character, index) => ({ line_id: 'ROW_' + index, character, text: '离线台词' }));
   return createProduction(createProject(rows));
 }
-export { JSDOM, html, IDBFactory, webcrypto, bundleScript, tick, setup, castNames, castFixture };
+function fixtureWav(){const bytes=new Uint8Array(6444),view=new DataView(bytes.buffer),tag=(at,s)=>[...s].forEach((c,i)=>bytes[at+i]=c.charCodeAt(0));tag(0,'RIFF');view.setUint32(4,bytes.length-8,true);tag(8,'WAVE');tag(12,'fmt ');view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);view.setUint32(24,32000,true);view.setUint32(28,64000,true);view.setUint16(32,2,true);view.setUint16(34,16,true);tag(36,'data');view.setUint32(40,6400,true);for(let i=44;i<bytes.length;i+=2)view.setInt16(i,i%4?500:-500,true);return bytes;}
+async function until(check){for(let i=0;i<60;i++){if(check())return;await tick();}assert.fail('Expected DOM state did not arrive');}
+function singleProject(count=1){const source=sampleProject();source.lines=source.lines.slice(0,count);return source;}
+function submitCast(app){app.click('cast-btn');app.$('cast-voice').value='male-qn-qingse';app.$('cast-form').dispatchEvent(new app.window.Event('submit',{cancelable:true,bubbles:true}));}
+async function importWav(app,bytes=fixtureWav()){
+  Object.defineProperty(app.$('audio-file'),'files',{configurable:true,value:[{size:bytes.length,arrayBuffer:async()=>bytes.buffer}]});
+  app.$('audio-file').dispatchEvent(new app.window.Event('change'));await until(()=>app.productionState()?.takes?.length>0);await tick();
+}
+export { JSDOM, html, IDBFactory, webcrypto, bundleScript, tick, setup, castNames, castFixture, createProduction, fixtureWav, until, singleProject, submitCast, importWav };

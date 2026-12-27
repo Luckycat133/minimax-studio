@@ -235,6 +235,7 @@ test('index.html script chain boots cleanly in jsdom across Unavailable, Control
     'js/utils.js',
     'js/templates.js',
     'js/api.js',
+    'js/studio-operation-api.js',
     'js/backend-api.js',
     'js/workbench-mode.js',
     'js/workbench-session.js',

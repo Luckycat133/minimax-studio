@@ -11,8 +11,9 @@ const {StudioOperationRunner} = createRequire(import.meta.url)('../js/studio-run
 const entries = [
   ['chat','messages'],['image','prompt'],['video','prompt'],['speech','text'],['music','prompt'],['lyrics','prompt']
 ];
+const opApiSource = readFileSync(new URL('../js/studio-operation-api.js',import.meta.url),'utf8');
 const source = readFileSync(new URL('../js/backend-api.js',import.meta.url),'utf8');
-const runClient = () => runInNewContext(`${source}\nStudioOperationAPI`,{
+const runClient = () => runInNewContext(`${opApiSource}\n${source}\nStudioOperationAPI`,{
   window:{location:{origin:'http://127.0.0.1'},addEventListener(){}},
   navigator:{onLine:true},localStorage:{getItem(){return null;}},
   AbortSignal,AbortController,setTimeout,clearTimeout,fetch,Blob,Uint8Array

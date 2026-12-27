@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { createProject, exportFiles, sampleProject, zipFiles } from '../js/dialogue-core.mjs';
 import { assignVoice, buildProductionExport, createProduction, readStoredZip } from '../js/production-core.mjs';
 import { setup, castFixture, tick } from './_dialogue_dom_helpers.mjs';

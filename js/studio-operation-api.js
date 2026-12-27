@@ -189,6 +189,6 @@ class StudioOperationAPI {
 
   _path(id) {
     if (!/^[0-9a-f]{32}$/.test(id)) throw new Error('无效后台任务 ID');
-    return \`/api/studio/operations/\${id}\`;
+    return `/api/studio/operations/${id}`;
   }
 }
