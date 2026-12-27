@@ -13,7 +13,7 @@
     "test:browser": "node tests/dialogue.browser.mjs",
     "test:browser:legacy": "node tests/legacy.browser.mjs",
     "build": "python3 scripts/build_pages.py",
-    "test:dom": "node --test tests/dialogue.dom.test.mjs",
+    "test:dom": "node --test tests/dialogue*.dom.test.mjs",
     "build:offline": "python3 scripts/build_offline.py",
     "dialogue": "node server/dialogue-server.mjs",
     "studio": "node server/studio-server.mjs",

@@ -57,15 +57,15 @@ class Templates {
     html += `<span class="result-title">🖼️ 生成结果（${imageCount} 张）</span>`;
     html += `<div class="result-actions">`;
     if (metadata) {
-      html += `<span class="result-action-btn">成功: ${Utils.sanitizeHtml(String(metadata.success_count ?? imageCount))}</span>`;
+      html += `<span class="result-action-btn">成功: ${Templates._esc(metadata.success_count ?? imageCount)}</span>`;
       if (metadata.failed_count > 0) {
-        html += `<span class="result-action-btn" style="color:var(--error)">失败: ${Utils.sanitizeHtml(String(metadata.failed_count))}</span>`;
+        html += `<span class="result-action-btn" style="color:var(--error)">失败: ${Templates._esc(metadata.failed_count)}</span>`;
       }
     }
     html += `</div></div>`;
     html += `<div class="image-grid">`;
     images.forEach((url, i) => {
-      const source = Utils.sanitizeHtml(url).replaceAll('"', '&quot;');
+      const source = Templates._esc(url).replaceAll('"', '&quot;');
       const extension = url.startsWith('data:image/jpeg;') ? 'jpg' : 'png';
       html += `<div class="image-card">
         <img src="${source}" alt="生成图片 ${i + 1}" loading="lazy">
@@ -104,7 +104,7 @@ class Templates {
       ];
       infoFields.forEach(({ key, label, format }) => {
         if (info[key] != null) {
-          html += `<div class="audio-info-item"><span class="audio-info-label">${label}</span><span class="audio-info-value">${Utils.sanitizeHtml(String(format(info[key])))}</span></div>`;
+          html += `<div class="audio-info-item"><span class="audio-info-label">${label}</span><span class="audio-info-value">${Templates._esc(format(info[key]))}</span></div>`;
         }
       });
       html += `</div>`;
@@ -126,20 +126,20 @@ class Templates {
         const isUser = msg.role === 'user';
         html += `<div class="chat-message ${isUser ? 'chat-user' : 'chat-assistant'}">`;
         html += `<div class="chat-avatar">${isUser ? '👤' : '🤖'}</div>`;
-        html += `<div class="chat-bubble">${Utils.sanitizeHtml(msg.content).replace(/\n/g, '<br>')}</div>`;
+        html += `<div class="chat-bubble">${Templates._esc(msg.content).replace(/\n/g, '<br>')}</div>`;
         html += `</div>`;
       });
     }
     if (result && result.content) {
       html += `<div class="chat-message chat-assistant">`;
       html += `<div class="chat-avatar">🤖</div>`;
-      html += `<div class="chat-bubble">${Utils.sanitizeHtml(result.content).replace(/\n/g, '<br>')}</div>`;
+      html += `<div class="chat-bubble">${Templates._esc(result.content).replace(/\n/g, '<br>')}</div>`;
       html += `</div>`;
     }
     if (result && result.usage) {
       html += `<div class="chat-usage">`;
-      html += `<span>模型: ${Utils.sanitizeHtml(result.model || 'M2.7')}</span>`;
-      if (result.usage.total_tokens) html += `<span>Tokens: ${Utils.sanitizeHtml(String(result.usage.total_tokens))}</span>`;
+      html += `<span>模型: ${Templates._esc(result.model || 'M2.7')}</span>`;
+      if (result.usage.total_tokens) html += `<span>Tokens: ${Templates._esc(result.usage.total_tokens)}</span>`;
       html += `</div>`;
     }
     html += `</div>`;
@@ -157,16 +157,16 @@ class Templates {
     if (result.title || result.styleTags) {
       html += `<div class="lyrics-meta">`;
       if (result.title) {
-        html += `<span class="lyrics-tag">🎵 ${Utils.sanitizeHtml(result.title)}</span>`;
+        html += `<span class="lyrics-tag">🎵 ${Templates._esc(result.title)}</span>`;
       }
       if (result.styleTags) {
         result.styleTags.split(',').forEach(tag => {
-          html += `<span class="lyrics-tag">${Utils.sanitizeHtml(tag.trim())}</span>`;
+          html += `<span class="lyrics-tag">${Templates._esc(tag.trim())}</span>`;
         });
       }
       html += `</div>`;
     }
-    html += `<div class="lyrics-content" id="lyrics-output">${Utils.sanitizeHtml(result.lyrics)}</div>`;
+    html += `<div class="lyrics-content" id="lyrics-output">${Templates._esc(result.lyrics)}</div>`;
     html += `</div>`;
     return html;
   }
@@ -190,7 +190,7 @@ class Templates {
     return `
       <div class="error-result">
         <div class="error-icon">❌</div>
-        <div class="error-message">${Utils.sanitizeHtml(message)}</div>
+        <div class="error-message">${Templates._esc(message)}</div>
         ${hint ? `<div class="error-hint">${hint}</div>` : ''}
       </div>
     `;
@@ -201,9 +201,9 @@ class Templates {
     return `
       <div class="error-result">
         <div class="error-icon">⚠️</div>
-        <div class="error-message">${Utils.sanitizeHtml(error.message)}</div>
+        <div class="error-message">${Templates._esc(error.message)}</div>
         <div class="quota-error-detail">
-          <p>今日已使用：${Utils.sanitizeHtml(String(q.used ?? 0))} / ${Utils.sanitizeHtml(String(q.limit ?? 0))} ${Utils.sanitizeHtml(String(q.unit ?? ''))}</p>
+          <p>今日已使用：${Templates._esc(q.used ?? 0)} / ${Templates._esc(q.limit ?? 0)} ${Templates._esc(q.unit ?? '')}</p>
           <p>额度将在明日重置</p>
         </div>
       </div>
@@ -239,9 +239,9 @@ class Templates {
           <div class="work-item" data-id="${encodeURIComponent(work.id)}">
             <div class="work-icon">${Object.hasOwn(typeIcons, work.work_type) ? typeIcons[work.work_type] : '📄'}</div>
             <div class="work-info">
-              <div class="work-title">${Utils.sanitizeHtml(work.title || (work.prompt ? work.prompt.substring(0, 50) : '未命名'))}</div>
+              <div class="work-title">${Templates._esc(work.title || (work.prompt ? work.prompt.substring(0, 50) : '未命名'))}</div>
               <div class="work-meta">
-                <span>${Utils.sanitizeHtml(Object.hasOwn(WORK_TYPE_LABELS, work.work_type) ? WORK_TYPE_LABELS[work.work_type] : work.work_type)}</span>
+                <span>${Templates._esc(Object.hasOwn(WORK_TYPE_LABELS, work.work_type) ? WORK_TYPE_LABELS[work.work_type] : work.work_type)}</span>
                 ${work.created_at != null && Number.isFinite(new Date(work.created_at).getTime()) ? `<span>${new Date(work.created_at).toLocaleDateString('zh-CN')}</span>` : ''}
                 ${work.is_favorite ? '<span class="work-favorite-badge">⭐ 收藏</span>' : ''}
               </div>
@@ -309,55 +309,56 @@ class Templates {
   }
 
   static _renderParam(key, param) {
-    const conditionAttr = param.condition ? `data-condition-field="${param.condition.field}" data-condition-value="${param.condition.value}"` : '';
+    const safeKey = Templates._esc(key);
+    const conditionAttr = param.condition ? `data-condition-field="${Templates._esc(param.condition.field)}" data-condition-value="${Templates._esc(param.condition.value)}"` : '';
     const hiddenClass = param.condition ? 'hidden' : '';
-    let html = `<div class="param-group ${hiddenClass}" ${conditionAttr} data-param="${key}">`;
+    let html = `<div class="param-group ${hiddenClass}" ${conditionAttr} data-param="${safeKey}">`;
 
-    html += `<label class="param-label">${param.label}`;
+    html += `<label class="param-label">${Templates._esc(param.label)}`;
     if (param.required) html += `<span class="required">*</span>`;
     if (param.optional) html += `<span class="optional">（可选）</span>`;
     html += `</label>`;
 
     switch (param.type) {
       case 'text':
-        html += `<input type="text" class="param-input" data-key="${key}" placeholder="${param.placeholder || ''}" value="${Utils.sanitizeHtml(String(param.default ?? ''))}">`;
+        html += `<input type="text" class="param-input" data-key="${safeKey}" placeholder="${Templates._esc(param.placeholder ?? '')}" value="${Templates._esc(param.default ?? '')}">`;
         break;
       case 'textarea': {
         const tallClass = param.maxLength > 1000 ? 'tall' : '';
-        html += `<textarea class="param-textarea ${tallClass}" data-key="${key}" placeholder="${param.placeholder || ''}" maxlength="${param.maxLength ?? ''}">${Utils.sanitizeHtml(String(param.default ?? ''))}</textarea>`;
+        html += `<textarea class="param-textarea ${tallClass}" data-key="${safeKey}" placeholder="${Templates._esc(param.placeholder ?? '')}" maxlength="${Templates._esc(param.maxLength ?? '')}">${Templates._esc(param.default ?? '')}</textarea>`;
         if (param.maxLength) {
-          html += `<div class="char-count" data-count-for="${key}">0 / ${param.maxLength}</div>`;
+          html += `<div class="char-count" data-count-for="${safeKey}">0 / ${Templates._esc(param.maxLength)}</div>`;
         }
         break;
       }
       case 'select':
-        html += `<select class="param-select" data-key="${key}">`;
+        html += `<select class="param-select" data-key="${safeKey}">`;
         (param.options || []).forEach(opt => {
           const selected = opt.value === (param.default ?? '') ? 'selected' : '';
-          html += `<option value="${opt.value}" ${selected}>${opt.label}</option>`;
+          html += `<option value="${Templates._esc(opt.value)}" ${selected}>${Templates._esc(opt.label)}</option>`;
         });
         html += `</select>`;
         break;
       case 'number':
-        html += `<input type="number" class="param-input" data-key="${key}" value="${param.default ?? ''}" min="${param.min ?? ''}" max="${param.max ?? ''}" step="${param.step ?? 1}">`;
+        html += `<input type="number" class="param-input" data-key="${safeKey}" value="${Templates._esc(param.default ?? '')}" min="${Templates._esc(param.min ?? '')}" max="${Templates._esc(param.max ?? '')}" step="${Templates._esc(param.step ?? 1)}">`;
         break;
       case 'range':
         html += `<div class="param-range-group">`;
-        html += `<input type="range" class="param-range" data-key="${key}" value="${param.default ?? 0}" min="${param.min ?? 0}" max="${param.max ?? 100}" step="${param.step ?? 1}">`;
-        html += `<span class="param-range-value" data-range-display="${key}">${param.default ?? 0}</span>`;
+        html += `<input type="range" class="param-range" data-key="${safeKey}" value="${Templates._esc(param.default ?? 0)}" min="${Templates._esc(param.min ?? 0)}" max="${Templates._esc(param.max ?? 100)}" step="${Templates._esc(param.step ?? 1)}">`;
+        html += `<span class="param-range-value" data-range-display="${safeKey}">${Templates._esc(param.default ?? 0)}</span>`;
         html += `</div>`;
         break;
       case 'checkbox':
         html += `<label class="param-checkbox">`;
-        html += `<input type="checkbox" data-key="${key}" ${param.default ? 'checked' : ''}>`;
+        html += `<input type="checkbox" data-key="${safeKey}" ${param.default ? 'checked' : ''}>`;
         html += `<span class="checkbox-custom"></span>`;
-        html += `<span class="checkbox-label">${param.description || param.label}</span>`;
+        html += `<span class="checkbox-label">${Templates._esc(param.description ?? param.label)}</span>`;
         html += `</label>`;
         break;
       case 'file':
         html += `<div class="file-upload">`;
-        html += `<input type="file" class="file-upload-input" data-key="${key}" accept="${param.accept || '*'}">`;
-        html += `<div class="file-upload-area" data-upload-area="${key}">`;
+        html += `<input type="file" class="file-upload-input" data-key="${safeKey}" accept="${Templates._esc(param.accept || '*')}">`;
+        html += `<div class="file-upload-area" data-upload-area="${safeKey}">`;
         html += `<span class="file-upload-icon">📁</span>`;
         html += `<span class="file-upload-text">点击或拖拽上传图片</span>`;
         html += `</div>`;

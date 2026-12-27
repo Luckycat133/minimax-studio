@@ -96,6 +96,7 @@ class OfflineBuildTests(unittest.TestCase):
                         "js/production-storage.mjs",
                         "js/production-queue.mjs",
                         "js/dialogue-state.mjs",
+                        "js/dialogue-queue-ui.mjs",
                     ):
                         src = root / rel
                         dst = fixture_root / rel

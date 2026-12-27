@@ -440,3 +440,25 @@ test('loopback-http & offline bundle adversarial: duplicate headers, non-UTF8 JS
   assert.equal(dom.window.document.getElementById('count-total').textContent, '20');
   assert.equal(dom.window.document.getElementById('generate-line-btn').disabled, true);
 });
+
+test('Templates escapes parameter metadata and works in isolated VM without global Utils', () => {
+  const vm = require('node:vm');
+  const req = createRequire(import.meta.url);
+  const source = readFileSync(new URL('../js/templates.js', import.meta.url), 'utf8');
+  const sandbox = {
+    require: id => id === './utils.js' ? { sanitizeHtml: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;') } : req(id),
+    module: { exports: {} }, exports: {}
+  };
+  vm.runInNewContext(source, sandbox, { filename: 'js/templates.js' });
+  const Templates = sandbox.module.exports;
+
+  const html = Templates.configPanel({
+    'prompt" onload="x': { type: 'select', label: 'Label <script>alert(1)</script>', default: 'a"b', options: [{ value: 'a"b', label: 'Opt <b>1</b>' }] },
+    flag: { type: 'checkbox', label: 'Fallback', description: 'Desc <img src=x onerror=1>' },
+    note: { type: 'textarea', placeholder: 'ph "x"', default: '<tag>' }
+  }, []);
+
+  for (const forbidden of ['<script>', '<b>1</b>', '<img ', '<tag>']) assert.ok(!html.includes(forbidden));
+  for (const expected of ['&lt;script&gt;', '&quot;']) assert.ok(html.includes(expected));
+  assert.ok(Templates.errorResult('<boom>').includes('&lt;boom&gt;'));
+});

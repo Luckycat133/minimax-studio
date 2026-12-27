@@ -129,7 +129,7 @@ class PagesBuildTests(unittest.TestCase):
             parser.feed((ROOT / page).read_text())
         self.assertEqual(parser.paths, set(PUBLIC_FILES) - {
             "index.html", "dialogue.html", "llms.txt", "llms-full.txt",
-            "js/dialogue-core.mjs", "js/dialogue-state.mjs",
+            "js/dialogue-core.mjs", "js/dialogue-state.mjs", "js/dialogue-queue-ui.mjs",
             "js/production-core.mjs", "js/production-storage.mjs", "js/production-queue.mjs"
         })
         dialogue_entry = (ROOT / "js/dialogue.mjs").read_text()
@@ -173,7 +173,7 @@ class PagesBuildTests(unittest.TestCase):
         self.assertFalse(self.output.exists())
 
     def test_docs_and_repo_stay_aligned_with_pages_allowlist(self):
-        self.assertEqual(len(PUBLIC_FILES), 29)
+        self.assertEqual(len(PUBLIC_FILES), 31)
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         docs_readme = (ROOT / "docs/README.md").read_text(encoding="utf-8")
         self.assertIn(f"{len(PUBLIC_FILES)}-file", readme)

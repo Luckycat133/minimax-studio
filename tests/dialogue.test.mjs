@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { sampleProject, createProject, parseCSV, parseProject, editLine, checkLine, mergeRows, manifest, exportFiles, zipFiles, toCSV, currentFilename, OFFLINE_PROVIDER } from '../js/dialogue-core.mjs';
 const row = (line_id = 'L001', text = '你好') => ({ line_id, character: '甲', text, emotion: '', direction: '' });
 
@@ -106,7 +106,14 @@ test('local workflow entry point restricts network to same-origin and imports no
   const html = readFileSync(new URL('../dialogue.html', import.meta.url), 'utf8');
   assert.ok(html.includes("connect-src 'self'")); assert.ok(html.includes("media-src 'self' blob:"));
   assert.ok(!html.includes('fonts.googleapis')); assert.ok(!html.includes('js/app.js')); assert.ok(!html.includes('js/api.js'));
-  const source = readFileSync(new URL('../js/dialogue.mjs', import.meta.url), 'utf8');
+  const jsDir = new URL('../js/', import.meta.url);
+  const source = [
+    readFileSync(new URL('dialogue.mjs', jsDir), 'utf8'),
+    ...readdirSync(jsDir)
+      .filter(name => /^dialogue-.*\.mjs$/.test(name))
+      .sort()
+      .map(name => readFileSync(new URL(name, jsDir), 'utf8'))
+  ].join('\n');
   assert.ok(!/XMLHttpRequest|speechSynthesis|minimax_api_key/.test(source));
   assert.ok(source.includes("document.body.dataset.localService!=='true'"));
 });
