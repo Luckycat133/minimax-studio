@@ -1,8 +1,8 @@
 import { createProduction, parseProduction, serializeProductionProject, syncProject, assignVoice, fingerprint, buildSpeechRequest, attachTake, getLineState, getProductionLineStates, reviewTake, buildProductionExport, validateWav, audioDigest, restoreProductionArchive, VOICES, EMOTIONS } from './production-core.mjs';
 import { AudioStore } from './production-storage.mjs';
-import { ProductionQueue } from './production-queue.mjs';
 import { sampleProject, editLine, checkLine, zipFiles, MAX_INPUT_BYTES } from './dialogue-core.mjs';
 import { QUEUE_JOB_LABELS, statusLabel, loadProductionDraft, saveProductionDraft, filterDialogueStates, summarizeCastRoles, previewDialogueImport, restoreQueueRecords, saveQueueRecords, selectVisibleQueueJobs, summarizeQueueState, validateJobRecovery, describeProviderStatus } from './dialogue-state.mjs';
+import { createDialogueQueueController } from './dialogue-queue-ui.mjs';
 
 const $ = id => document.getElementById(id);
 const browserStorage = () => { try { return window.localStorage; } catch { return null; } };

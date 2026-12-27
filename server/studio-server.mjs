@@ -26,7 +26,7 @@ const ASSETS = new Set([
   'index.html', 'dialogue.html', 'llms.txt', 'llms-full.txt',
   'css/dialogue.css', 'css/styles.css', 'css/components.css', 'css/themes.css',
   'js/polyfills.js', 'js/model-adapters.js', 'js/models.js', 'js/utils.js',
-  'js/templates.js', 'js/api.js', 'js/backend-api.js', 'js/workbench-mode.js',
+  'js/templates.js', 'js/api.js', 'js/backend-api.js', 'js/studio-operation-api.js', 'js/workbench-mode.js',
   'js/workbench-session.js', 'js/works-gallery.js', 'js/config-panel.js',
   'js/result-viewer.js', 'js/studio-runner.js', 'js/workbench-generation.js',
   'js/app.js', 'js/dialogue.mjs', 'js/dialogue-core.mjs', 'js/dialogue-state.mjs',
