@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readStoredZip } from '../js/production-core.mjs';
+import { assignVoice, readStoredZip } from '../js/production-core.mjs';
+import { createProject } from '../js/dialogue-core.mjs';
 import { IDBFactory, webcrypto, setup, tick, createProduction, fixtureWav, until, singleProject, submitCast, importWav } from './_dialogue_dom_helpers.mjs';
 
 

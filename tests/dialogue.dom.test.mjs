@@ -5,7 +5,9 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createProject, exportFiles, sampleProject, zipFiles } from '../js/dialogue-core.mjs';
 import { assignVoice, buildProductionExport, createProduction, readStoredZip } from '../js/production-core.mjs';
-import { setup, castFixture, tick } from './_dialogue_dom_helpers.mjs';
+import { JSDOM, setup, castFixture, castNames, singleProject, submitCast, importWav, until, tick } from './_dialogue_dom_helpers.mjs';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 
 test('DOM: cast identity labels distinguish real line breaks and literal escapes; cancel keeps the draft', t => {
   const raw = JSON.stringify(castFixture()), app = setup(raw);
