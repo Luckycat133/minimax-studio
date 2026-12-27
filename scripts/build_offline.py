@@ -81,6 +81,7 @@ def build_offline(destination: Path, root: Path = ROOT) -> None:
         "production-storage.mjs",
         "production-queue.mjs",
         "dialogue-state.mjs",
+        "dialogue-queue-ui.mjs",
     ]
     script = inline_esm_modules(
         [(root / "js" / module).read_text(encoding="utf-8") for module in modules],
