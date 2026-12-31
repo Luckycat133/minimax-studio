@@ -359,3 +359,73 @@ test('404 from a new submission preserves the previous completed result handle',
   assert.equal(studio.remembered(),null);
   assert.equal(studio.last,oldId);
 });
+
+test('client: mismatched or nonterminal DELETE replies cannot confirm cancellation',async t=>{
+  const API=runClient(), opId=id(81), wrongId=id(82);
+  const cases = [
+    {id:wrongId,modality:'speech',status:'cancelled'},
+    {id:opId,modality:'unsupported',status:'cancelled'},
+    {id:opId,modality:'speech',status:'pending'},
+    null
+  ];
+  for (const reply of cases) {
+    const client=new API({request:async(path,opts)=>{
+      assert.equal(path,'/api/studio/operations/'+opId);
+      assert.equal(opts.method,'DELETE');
+      return Response.json(reply);
+    }});
+    client.remember(opId);
+    await assert.rejects(client.cancel(opId), /后台任务状态无效/);
+    assert.equal(client.remembered(),opId);
+  }
+  const controller=new AbortController();
+  const known=new API({createId:()=>opId,
+    wait:async(_ms,signal)=>{controller.abort();signal.throwIfAborted();},
+    request:async(_path,opts)=>Response.json({id:opId,modality:opts.method==='POST'?'speech':'video',
+      status:opts.method==='POST'?'pending':'cancelled'})
+  });
+  await assert.rejects(known.start('speech',{text:'fixture'},controller.signal),{name:'AbortError'});
+  await assert.rejects(known.cancel(opId), /后台任务状态无效/);
+  assert.equal(known.remembered(),opId);
+
+  const delayed=deferred();
+  const recovering=new API({request:async(_path,opts)=>opts.method==='DELETE' ? delayed.promise :
+    Response.json({id:opId,modality:'speech',status:'completed'})});
+  recovering.remember(opId);
+  // Reload knows only the ID, and concurrent polling identifies the modality.
+  const cancellation=recovering.cancel(opId);
+  await recovering.poll(opId);
+  delayed.resolve(Response.json({id:opId,modality:'video',status:'cancelled'}));
+  await assert.rejects(cancellation,/后台任务状态无效/);
+  assert.equal(recovering.remembered(),opId);
+});
+
+test('client: malformed or mismatched operation state rejects without losing pending identity or replaying POST',async ()=>{
+  const API=runClient(), opId=id(83);
+  for (const reply of [
+    {id:opId,modality:'unsupported',status:'completed',result:{}},
+    {id:opId,modality:'image',status:'completed',result:{}},
+    {id:opId,modality:'speech',status:'wrong'},
+    null
+  ]) {
+    const calls=[];
+    const client=new API({createId:()=>opId,wait:async()=>{},
+      request:async(_path,opts)=> {
+        calls.push(opts.method);
+        return Response.json(reply);
+      }});
+    await assert.rejects(client.start('speech',{text:'fixture'}),/后台任务状态无效/);
+    assert.deepEqual(calls,['POST']);
+    assert.equal(client.remembered(),opId);
+  }
+  const calls=[];
+  const client=new API({createId:()=>opId,wait:async()=>{},
+    request:async(_path,opts)=>{
+      calls.push(opts.method || 'GET');
+      return Response.json({id:opId,modality:opts.method==='POST'?'speech':'video',
+        status:opts.method==='POST'?'pending':'completed'});
+    }});
+  await assert.rejects(client.start('speech',{text:'fixture'}), /后台任务状态无效/);
+  assert.deepEqual(calls,['POST','GET']);
+  assert.equal(client.remembered(),opId);
+});

@@ -14,7 +14,7 @@ const faults = [429, 502, 504];
 const watched = [];
 const credentialHeaders = [];
 let firstAudio = true;
-let rejectNextPost = false, expiredPath = null;
+let rejectNextPost = false, expiredPath = null, mismatchedCancel = false;
 let browser;
 let origin;
 const proxy = createServer((req, res) => {
@@ -30,6 +30,13 @@ const proxy = createServer((req, res) => {
     return res.writeHead(404).end();
   }
   if (req.method === 'GET' && path === expiredPath) return res.writeHead(404).end();
+  if (req.method === 'DELETE' && idRoute.test(path) && mismatchedCancel) {
+    mismatchedCancel = false;
+    const requested = path.split('/').at(-1);
+    const unrelated = (requested[0] === 'a' ? 'b' : 'a') + requested.slice(1);
+    return res.writeHead(200, {'Content-Type':'application/json'})
+      .end(JSON.stringify({id:unrelated,modality:'speech',status:'cancelled'}));
+  }
   if (req.method === 'GET' && idRoute.test(path) && faults.length) {
     const status = faults.shift();
     res.writeHead(status, {'Content-Type':'text/html',...(status === 429 ? {'Retry-After':'1'} : {})});
@@ -99,6 +106,16 @@ try {
   assert.deepEqual(await page.evaluate(()=>window.__studioLocalWrites), []);
   assert.ok(await page.evaluate(()=>/^[0-9a-f]{32}$/.test(sessionStorage.getItem('minimax_studio_operation'))));
 
+  // A syntactically valid cancellation acknowledgment for another operation
+  // must not clear the actual recoverable handle or announce cancellation.
+  const pending = await page.evaluate(()=>sessionStorage.getItem('minimax_studio_operation'));
+  mismatchedCancel = true;
+  await page.click('#studio-cancel');
+  await page.waitForFunction(()=>document.querySelector('#result-content').innerText.includes('后台任务状态无效'));
+  assert.equal(await page.evaluate(()=>sessionStorage.getItem('minimax_studio_operation')),pending);
+  assert.equal(await page.$eval('#generate-btn',button=>button.disabled),true);
+  assert.equal(await page.$eval('#studio-resume',button=>button.hidden),false);
+
   // Recovery after page reload uses the identical operation, GET only, and a
   // verified local Blob. Never make the raw proxy URL playable or downloadable.
   await page.reload();
@@ -144,7 +161,7 @@ try {
   assert.deepEqual(credentialHeaders, []);
   assert.deepEqual(external, []);
   assert.deepEqual(errors, []);
-  console.log('PASS: refused truncated streamed WAV, resumed exact bytes by GET after 429/502/504, preserved the correct verified WAV across unrelated and matching 404s; no key storage or outbound calls');
+  console.log('PASS: refused truncated streamed WAV, resumed exact bytes by GET after 429/502/504, rejected mismatched cancellation, preserved the correct verified WAV across unrelated and matching 404s; no key storage or outbound calls');
 } finally {
   await browser?.close();
   if (proxy.listening) await new Promise(resolve=>proxy.close(resolve));

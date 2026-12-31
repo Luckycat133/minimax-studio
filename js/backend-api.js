@@ -1,10 +1,9 @@
 const API_BASE = window.location.origin;
 
 class BackendAPI {
-  constructor(storage = globalThis.localStorage) {
-    this._storage = storage;
-    this.token = this._readStorage('auth_token');
-    this.refreshToken = this._readStorage('refresh_token');
+  constructor() {
+    this.token = localStorage.getItem('auth_token') || '';
+    this.refreshToken = localStorage.getItem('refresh_token') || '';
     this.csrfToken = '';
     this.csrfSession = '';
     this.user = null;
@@ -42,28 +41,13 @@ class BackendAPI {
     this._storeTokens(accessToken, refreshToken);
   }
 
-  _readStorage(key) {
-    try {
-      return this._storage?.getItem(key) || '';
-    } catch {
-      return '';
-    }
-  }
-
-  _writeStorage(key, value) {
-    try {
-      if (value) this._storage?.setItem(key, value);
-      else this._storage?.removeItem(key);
-    } catch {
-      // Ignore storage quota or opaque-origin errors.
-    }
-  }
-
   _storeTokens(accessToken, refreshToken) {
     this.token = accessToken;
     this.refreshToken = refreshToken || '';
-    this._writeStorage('auth_token', this.token);
-    this._writeStorage('refresh_token', this.refreshToken);
+    if (this.token) localStorage.setItem('auth_token', this.token);
+    else localStorage.removeItem('auth_token');
+    if (this.refreshToken) localStorage.setItem('refresh_token', this.refreshToken);
+    else localStorage.removeItem('refresh_token');
   }
 
   clearToken() {
@@ -93,13 +77,10 @@ class BackendAPI {
     if (!this.refreshToken) return false;
     if (!session.refresh) {
       session.refresh = this._refreshOnce(session).then(refreshed => {
-        // Clear failed refresh promises so transient failures do not pin stale state.
-        session.refresh = null;
+        // A failed refresh may have rotated the server token before losing
+        // its response. Keep its result until the session is invalidated.
+        if (refreshed) session.refresh = null;
         return refreshed;
-      }).catch(error => {
-        session.refresh = null;
-        console.warn('Token refresh failed:', error?.message || error);
-        return false;
       });
     }
     return session.refresh;
@@ -124,34 +105,14 @@ class BackendAPI {
     }
   }
 
-  static _isAbortError(error) {
-    return Boolean(error && (error.name === 'AbortError' || error.code === 'ABORT_ERR'));
-  }
-
-  static _assertResponsePayload(response, data, method) {
-    if (method !== 'HEAD' && response.status !== 204
-        && (!data || typeof data !== 'object' || Array.isArray(data))) {
-      throw new Error('后台返回了无效的响应数据');
-    }
-    return data;
-  }
-
-  static _mapHttpError(response, data, messageOverride) {
-    const fallback = response.status === 401 && data?.code === 'ACCOUNT_LOCKED'
-      ? '账户已被锁定' : '请求失败';
-    const error = new Error(messageOverride || data?.error || fallback);
-    error.code = data?.code;
-    error.status = response.status;
-    error.quota = data?.quota;
-    return error;
-  }
-
   _expireSession(session) {
     if (this._authSession !== session) return;
     this.clearToken();
     this.user = null;
-    if (typeof this.onSessionExpired === 'function') {
-      this.onSessionExpired();
+    if (typeof app !== 'undefined' && app) {
+      app.user = null;
+      app.updateAuthUI(false);
+      app.showAuthModal();
     }
   }
 
@@ -189,11 +150,8 @@ class BackendAPI {
           replayed = true;
           if (await this._tryRefreshToken(session, version)) continue;
           this._expireSession(session);
-          throw BackendAPI._mapHttpError(
-            { status: error.status },
-            { code: error.code, quota: error.quota },
-            '登录已过期，请重新登录'
-          );
+          error.message = '登录已过期，请重新登录';
+          throw error;
         }
 
         // Only reads can repeat after an ambiguous network or server failure.
@@ -220,8 +178,7 @@ class BackendAPI {
     try {
       ({ response, data } = await this._readJSON(path, config));
     } catch (error) {
-      if (!options.signal?.aborted && !BackendAPI._isAbortError(error)
-          && (error.name === 'TypeError' || error.name === 'NetworkError')) {
+      if (!options.signal?.aborted && (error.name === 'TypeError' || error.name === 'NetworkError')) {
         const networkError = new Error('网络连接失败，请检查网络设置', { cause: error });
         networkError.networkFailure = true;
         throw networkError;
@@ -230,10 +187,20 @@ class BackendAPI {
     }
 
     if (response.ok) {
-      return BackendAPI._assertResponsePayload(response, data, options.method);
+      if (options.method !== 'HEAD' && response.status !== 204
+          && (!data || typeof data !== 'object' || Array.isArray(data))) {
+        throw new Error('后台返回了无效的响应数据');
+      }
+      return data;
     }
 
-    throw BackendAPI._mapHttpError(response, data);
+    const fallback = response.status === 401 && data?.code === 'ACCOUNT_LOCKED'
+      ? '账户已被锁定' : '请求失败';
+    const error = new Error(data?.error || fallback);
+    error.code = data?.code;
+    error.status = response.status;
+    error.quota = data?.quota;
+    throw error;
   }
 
   async _readJSON(path, options = {}) {
@@ -297,8 +264,8 @@ class BackendAPI {
         method: 'POST',
         body: { refreshToken: this.refreshToken }
       });
-    } catch (error) {
-      console.warn('Logout request failed:', error?.message || error);
+    } catch (e) {
+      // ignore
     }
     this.clearToken();
     this.user = null;
@@ -307,8 +274,8 @@ class BackendAPI {
   async logoutAll() {
     try {
       await this.request('/api/auth/logout-all', { method: 'POST' });
-    } catch (error) {
-      console.warn('Logout-all request failed:', error?.message || error);
+    } catch (e) {
+      // ignore
     }
     this.clearToken();
     this.user = null;
@@ -427,3 +394,225 @@ class BackendAPI {
 
 const backendApi = new BackendAPI();
 
+// Same-origin operation client. POST is sent once; reconnect uses only GET.
+class StudioOperationAPI {
+  constructor({ request = (...args) => fetch(...args), wait = StudioOperationAPI.sleep, createId, storage, timeout = 3000, now = Date.now,
+    loadWav = () => import('./production-core.mjs') } = {}) {
+    this.request = request;
+    this.wait = wait;
+    this.createId = createId || (() => [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2,'0')).join(''));
+    this.storage = storage;
+    this.current = this._readStored('minimax_studio_operation');
+    this.currentModality = null; // in-memory only; learn it again on recovery
+    this.last = this._readStored('minimax_studio_result');
+    this.timeout = timeout;
+    this.now = now;
+    this.loadWav = loadWav;
+  }
+
+  static sleep(ms, signal) {
+    return new Promise((resolve,reject)=>{
+      signal?.throwIfAborted();
+      const finish = () => { signal?.removeEventListener('abort',abort); resolve(); };
+      const timer = setTimeout(finish,ms);
+      const abort = () => { clearTimeout(timer); reject(signal.reason); };
+      signal?.addEventListener('abort',abort,{once:true});
+    });
+  }
+
+  remember(id) {
+    if (this.current !== id) this.currentModality = null;
+    this.current = id;
+    this._store('minimax_studio_operation', id);
+  }
+
+  rememberResult(id) {
+    this.last = id;
+    this._store('minimax_studio_result', id);
+  }
+
+  remembered() { return this.current; }
+
+  _store(key, value) {
+    try { if(value) this.storage?.setItem(key,value); else this.storage?.removeItem(key); } catch {}
+  }
+
+  _readStored(key) {
+    try { const id = this.storage?.getItem(key); return /^[0-9a-f]{32}$/.test(id) ? id : null; }
+    catch { return null; }
+  }
+
+  _deadline(signal) {
+    const deadline = AbortSignal.timeout(this.timeout);
+    return signal ? AbortSignal.any([signal, deadline]) : deadline;
+  }
+
+  _retryAfter(header) {
+    if (!header) return null;
+    const value = header.trim();
+    if (/^\d+$/.test(value)) return Number(value) * 1000;
+    // Ignore free-form values such as "1.5" that Date.parse may treat as dates.
+    if (!/^[A-Za-z]{3}, .* GMT$/.test(value)) return null;
+    const until = Date.parse(value);
+    return Number.isFinite(until) ? Math.max(0, until - this.now()) : null;
+  }
+
+  _responseError(res) {
+    // A reverse proxy may emit an HTML body. Classify the HTTP status first,
+    // discard its body, and never reflect untrusted gateway text into the UI.
+    void res.body?.cancel().catch(() => {});
+    const messages = {
+      404: '本地任务不存在或已过期',
+      429: '本地后台暂时限流；请稍后恢复已有任务',
+      502: '本地后台网关暂不可用；可恢复已有任务',
+      504: '本地后台网关超时；可恢复已有任务'
+    };
+    return Object.assign(new Error(messages[res.status] || '本地后台请求失败'), {
+      status: res.status,
+      retryAfterMs: res.status === 429 ? this._retryAfter(res.headers.get('retry-after')) : null
+    });
+  }
+
+  async _request(path, init = {}, signal) {
+    const combined = this._deadline(signal);
+    const res = await this.request(path, {
+      ...init, signal: combined, cache: 'no-store', redirect: 'error',
+      headers: { Accept: 'application/json', ...init.headers }
+    });
+    if (!res.ok) throw this._responseError(res);
+    const type = res.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+    if (type !== 'application/json') {
+      void res.body?.cancel().catch(() => {});
+      throw new Error('本地后台返回无效响应');
+    }
+    return res.json();
+  }
+
+  _validateState(state, id, expectedModality, { terminalOnly = false } = {}) {
+    // Polling and cancellation can overlap after reload. A peer response may
+    // have identified the modality while this request was in flight.
+    expectedModality ??= this.current === id ? this.currentModality : null;
+    const valid = state && typeof state === 'object' && !Array.isArray(state) &&
+      state.id === id &&
+      ['chat', 'image', 'video', 'speech', 'music', 'lyrics'].includes(state.modality) &&
+      (!expectedModality || state.modality === expectedModality) &&
+      (terminalOnly ? ['completed', 'cancelled'] : ['pending', 'completed', 'cancelled']).includes(state.status);
+    if (!valid) throw new Error('后台任务状态无效；可恢复已有任务');
+    if (this.current === id) this.currentModality = state.modality;
+    return state;
+  }
+
+  async downloadAudio(id, advertisedUrl, signal) {
+    const path = this._path(id) + '/download';
+    if (advertisedUrl !== path) throw new Error('本地音频地址无效');
+    signal?.throwIfAborted();
+    const { validateWav, MAX_AUDIO_BYTES } = await this.loadWav();
+    const combined = this._deadline(signal);
+    combined.throwIfAborted();
+    const res = await this.request(path, {
+      signal: combined, cache: 'no-store', redirect: 'error', headers: { Accept: 'audio/wav' }
+    });
+    if (!res.ok) throw this._responseError(res);
+    const type = res.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+    const length = res.headers.get('content-length');
+    const encoding = res.headers.get('content-encoding');
+    if (res.status !== 200 || type !== 'audio/wav' || !res.body
+        || (encoding && encoding !== 'identity')
+        || (length !== null && (!/^\d+$/.test(length) || +length < 44 || +length > MAX_AUDIO_BYTES))) {
+      void res.body?.cancel().catch(() => {});
+      throw new Error('本地音频响应不完整；可恢复已有任务');
+    }
+    const reader = res.body.getReader();
+    const chunks = [];
+    let received = 0;
+    try {
+      while (true) {
+        combined.throwIfAborted();
+        const { done, value } = await reader.read();
+        if (done) break;
+        received += value.byteLength;
+        if (received > MAX_AUDIO_BYTES || (length !== null && received > +length)) {
+          throw new Error('音频字节数超出范围');
+        }
+        chunks.push(value);
+      }
+      combined.throwIfAborted();
+      if (length !== null && received !== +length) throw new Error('音频传输长度不符');
+      const data = new Uint8Array(received);
+      let offset = 0;
+      for (const chunk of chunks) { data.set(chunk, offset); offset += chunk.byteLength; }
+      validateWav(data);
+      return new Blob([data], {type: 'audio/wav'});
+    } catch {
+      void reader.cancel().catch(() => {});
+      signal?.throwIfAborted();
+      throw new Error('本地音频下载中断或校验失败；可恢复已有任务');
+    } finally {
+      reader.releaseLock();
+    }
+  }
+
+  async start(modality, params, signal) {
+    const id = this.createId();
+    this.remember(id); // operation handle only; never a credential or prompt
+    this.currentModality = modality;
+    let state;
+    try {
+      state = await this._request('/api/studio/operations',{
+        method:'POST', headers:{'Content-Type':'application/json'},body:JSON.stringify({id,modality,params})
+      },signal);
+    } catch (error) {
+      // A timeout/cancel may have occurred after acceptance. Never issue another POST.
+      if (error.status && error.status < 500 && error.status !== 408 && error.status !== 429) this.remember(null);
+      throw error;
+    }
+    return this.poll(id, signal, state, modality);
+  }
+
+  async poll(id, signal, initial, expectedModality = this.current === id ? this.currentModality : null) {
+    const path = this._path(id);
+    let state = initial;
+    let haveState = initial !== undefined;
+    for(let attempt=0; attempt<=12; attempt++) {
+      signal?.throwIfAborted();
+      let retryAfter = 0;
+      if (!haveState) {
+        try {
+          state = await this._request(path,{},signal);
+          haveState = true;
+        }
+        catch(error) {
+          signal?.throwIfAborted();
+          const transient = [408, 429, 500, 502, 503, 504].includes(error.status)
+            || ['TypeError', 'NetworkError', 'TimeoutError', 'AbortError'].includes(error.name);
+          if (!transient || error.retryAfterMs > 10000) throw error;
+          // Only bounded reads repeat, never POST. Respect Retry-After or stop
+          // if waiting that long exceeds this automatic recovery contract.
+          retryAfter = error.retryAfterMs ?? 0;
+        }
+      }
+      if (haveState) {
+        this._validateState(state, id, expectedModality);
+        expectedModality ??= state.modality;
+        if (state.status !== 'pending') return state;
+      }
+      if (attempt === 12) break;
+      haveState = false;
+      await this.wait(Math.max(retryAfter, Math.min(300 * (2 ** attempt), 2400)),signal);
+    }
+    throw new Error('等待后台结果超时；可恢复已有任务，不会重复提交');
+  }
+
+  async cancel(id) {
+    // A DELETE reply may complete or cancel this operation, but it must not
+    // confirm a different task (or a task that is still pending).
+    const expectedModality = this.current === id ? this.currentModality : null;
+    const state = await this._request(this._path(id), {method:'DELETE'});
+    return this._validateState(state, id, expectedModality, { terminalOnly: true });
+  }
+
+  _path(id) {
+    if (!/^[0-9a-f]{32}$/.test(id)) throw new Error('无效后台任务 ID');
+    return `/api/studio/operations/${id}`;
+  }
+}
