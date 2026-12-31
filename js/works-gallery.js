@@ -51,16 +51,7 @@ function buildSavedWorkPayload(modelId, params = {}, result = {}, resolveMediaUr
 function parseStoredWorkPayload(work) {
   if (!work || typeof work !== 'object') return { kind: 'unsupported' };
   if (work.work_type === 'image') {
-    let images;
-    if (work.result_data) {
-      try {
-        images = JSON.parse(work.result_data);
-      } catch {
-        images = work.result_url ? [work.result_url] : [];
-      }
-    } else {
-      images = work.result_url ? [work.result_url] : [];
-    }
+    const images = work.result_data ? JSON.parse(work.result_data) : [work.result_url];
     return {
       kind: 'image',
       result: { images, metadata: work.metadata || {} },
@@ -111,12 +102,6 @@ function normalizeImageSources(result, params = {}, resolveMediaUrl = () => null
   return images;
 }
 
-function resolveAudioMediaUrl(result = {}, getMediaUrl = () => null) {
-  const rawAudio = result.audio || result.audioHex;
-  const info = result.extraInfo || {};
-  return getMediaUrl(rawAudio) || getMediaUrl(result.audioUrl) || getMediaUrl(info.audio_url) || null;
-}
-
 function resolveAudioPlayback(result = {}, params = {}, {
   localStudio = false,
   verifiedAudio = null,
@@ -127,14 +112,13 @@ function resolveAudioPlayback(result = {}, params = {}, {
   if (localStudio && !verifiedAudio) throw new Error('本地音频未通过校验');
   const info = result.extraInfo || {};
   const rawAudio = result.audio || result.audioHex;
-  const rawMime = verifiedAudio
+  const mimeType = verifiedAudio
     ? 'audio/wav'
     : getMimeType(info.audio_format || params.audio_format || params.format);
-  const mimeType = typeof rawMime === 'string' && rawMime.startsWith('audio/') && rawMime.length > 'audio/'.length
-    ? rawMime
-    : 'audio/mpeg';
   const audioFormat = mimeType === 'audio/mpeg' ? 'mp3' : mimeType.slice('audio/'.length);
-  const remoteUrl = !verifiedAudio && resolveAudioMediaUrl(result, getMediaUrl);
+  const remoteUrl = !verifiedAudio && (
+    getMediaUrl(rawAudio) || getMediaUrl(result.audioUrl) || getMediaUrl(info.audio_url)
+  );
   const blob = remoteUrl ? null : (verifiedAudio || hexToBlob(rawAudio, mimeType));
   return {
     info,
@@ -185,6 +169,8 @@ class WorksGalleryController {
     this.searchQuery = '';
     this.loadSeq = 0;
     this.viewSeq = 0;
+    this.sessionSeq = 0;
+    this.listSession = null;
   }
 
   resetFilters() {
@@ -198,91 +184,84 @@ class WorksGalleryController {
     this.getWorksModal()?.classList.remove('open');
   }
 
+  resetSession() {
+    this.sessionSeq++;
+    this.close();
+    this.resetFilters();
+    this.allWorks = [];
+    this.listSession = null;
+    this.getDoc().getElementById('works-content')?.replaceChildren();
+  }
+
+  _captureSession() {
+    const user = this.getUser();
+    return user && this.isLegacyMode() ? { user, seq: this.sessionSeq } : null;
+  }
+
+  _isCurrent(session) {
+    return Boolean(session && this.isLegacyMode() &&
+      this.getUser() === session.user && this.sessionSeq === session.seq);
+  }
+
   async show() {
     if (!this.getUser() || (!this.isDirectMode() && !this.isLegacyMode())) return;
+    const session = this._captureSession();
     const modal = this.getWorksModal();
     const doc = this.getDoc();
     const seq = ++this.loadSeq;
     this.viewSeq++;
     modal?.classList.add('open');
     const worksContent = doc.getElementById('works-content');
-    const templates = this.templates || (typeof Templates !== 'undefined' ? Templates : null);
     if (this.isDirectMode()) {
-      if (templates?.setContainerHtml && templates?.directModeWorksMessage) {
-        templates.setContainerHtml(worksContent, templates.directModeWorksMessage());
-      } else {
-        worksContent.innerHTML = '<div class="works-empty"><span class="works-empty-icon">📁</span><p>直接模式下作品管理功能不可用</p><p style="color:var(--text-muted);font-size:13px;margin-top:8px;">登录账号后可保存并管理历史作品</p></div>';
-      }
+      worksContent.innerHTML = '<div class="works-empty"><span class="works-empty-icon">📁</span><p>直接模式下作品管理功能不可用</p><p style="color:var(--text-muted);font-size:13px;margin-top:8px;">登录账号后可保存并管理历史作品</p></div>';
       return;
     }
-    if (templates?.setContainerHtml && templates?.loadingState) {
-      templates.setContainerHtml(worksContent, templates.loadingState('加载中...'));
-    } else {
-      worksContent.innerHTML = '<div class="loading-spinner"></div><p>加载中...</p>';
-    }
+    this.listSession = null;
+    worksContent.innerHTML = '<div class="loading-spinner"></div><p>加载中...</p>';
     try {
       const result = await this.getBackendApi().getWorks({ limit: 50 });
-      if (seq !== this.loadSeq || !this.isLegacyMode()) return;
+      if (seq !== this.loadSeq || !this._isCurrent(session)) return;
       this.allWorks = result.data.works;
+      this.listSession = session;
       this.renderList();
     } catch (error) {
-      if (seq !== this.loadSeq || !this.isLegacyMode()) return;
-      if (templates?.setContainerHtml && templates?.inlineErrorMessage) {
-        templates.setContainerHtml(worksContent, templates.inlineErrorMessage(error.message));
-      } else {
-        worksContent.innerHTML = `<div class="error-message">${this.sanitizeHtml(error.message)}</div>`;
-      }
+      if (seq !== this.loadSeq || !this._isCurrent(session)) return;
+      worksContent.innerHTML = `<div class="error-message">${this.sanitizeHtml(error.message)}</div>`;
     }
   }
 
   renderList() {
+    if (!this._isCurrent(this.listSession)) return;
     const doc = this.getDoc();
-    const activeId = doc.activeElement?.id || '';
-    const templates = this.templates || (typeof Templates !== 'undefined' ? Templates : null);
     if (!doc.getElementById('works-list')) {
-      const shellHtml = this.templates.worksList([]);
-      if (templates?.setContainerHtml) {
-        templates.setContainerHtml(doc.getElementById('works-content'), shellHtml);
-      } else {
-        doc.getElementById('works-content').innerHTML = shellHtml;
-      }
+      doc.getElementById('works-content').innerHTML = this.templates.worksList([]);
       doc.getElementById('works-type-filter')?.addEventListener('change', e => this.filter(e.target.value));
       doc.getElementById('works-search')?.addEventListener('input', e => this.search(e.target.value));
     }
-    const typeFilter = doc.getElementById('works-type-filter');
-    const searchInput = doc.getElementById('works-search');
-    if (typeFilter) typeFilter.value = this.filterType;
-    if (searchInput) searchInput.value = this.searchQuery;
-    const itemsHtml = this.templates.worksItems(
+    doc.getElementById('works-type-filter').value = this.filterType;
+    doc.getElementById('works-search').value = this.searchQuery;
+    doc.getElementById('works-list').innerHTML = this.templates.worksItems(
       filterWorksCollection(this.allWorks, { type: this.filterType, query: this.searchQuery })
     );
-    const listEl = doc.getElementById('works-list');
-    if (templates?.setContainerHtml) {
-      templates.setContainerHtml(listEl, itemsHtml);
-    } else {
-      listEl.innerHTML = itemsHtml;
-    }
-    if (activeId === 'works-search' && searchInput && doc.activeElement !== searchInput) {
-      searchInput.focus?.();
-    } else if (activeId === 'works-type-filter' && typeFilter && doc.activeElement !== typeFilter) {
-      typeFilter.focus?.();
-    }
   }
 
   filter(type) {
+    if (!this._isCurrent(this.listSession)) return;
     this.filterType = type || '';
     this.renderList();
   }
 
   search(query) {
+    if (!this._isCurrent(this.listSession)) return;
     this.searchQuery = query || '';
     this.renderList();
   }
 
   async viewWork(id) {
-    if (!this.isLegacyMode()) return;
+    const session = this._captureSession();
+    if (!session) return;
     const seq = ++this.viewSeq;
-    const current = () => seq === this.viewSeq && this.isLegacyMode();
+    const current = () => seq === this.viewSeq && this._isCurrent(session);
     let work;
     try {
       work = (await this.getBackendApi().getWork(id)).data;
@@ -301,26 +280,30 @@ class WorksGalleryController {
   }
 
   async toggleFavorite(id, isFavorite) {
-    if (!this.isLegacyMode()) return;
+    const session = this._captureSession();
+    if (!session) return;
     try {
       await this.getBackendApi().updateWork(id, { is_favorite: isFavorite });
+      if (!this._isCurrent(session)) return;
       if (applyWorkFavorite(this.allWorks, id, isFavorite)) this.renderList();
       this.onToast?.(isFavorite ? '已收藏' : '已取消收藏', 'success');
     } catch (error) {
-      this.onToast?.(error.message, 'error');
+      if (this._isCurrent(session)) this.onToast?.(error.message, 'error');
     }
   }
 
   async deleteWork(id) {
-    if (!this.isLegacyMode()) return;
-    if (!this.confirmDelete('确定要删除这个作品吗？')) return;
+    const session = this._captureSession();
+    if (!session) return;
+    if (!this.confirmDelete('确定要删除这个作品吗？') || !this._isCurrent(session)) return;
     try {
       await this.getBackendApi().deleteWork(id);
+      if (!this._isCurrent(session)) return;
       this.onToast?.('作品已删除', 'success');
       this.allWorks = removeWorkById(this.allWorks, id);
       this.renderList();
     } catch (error) {
-      this.onToast?.(error.message, 'error');
+      if (this._isCurrent(session)) this.onToast?.(error.message, 'error');
     }
   }
 }

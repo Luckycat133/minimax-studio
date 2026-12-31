@@ -26,7 +26,7 @@ const works = [
 const calls = [];
 let health = 'html';
 let directReply = 'hex';
-let logoutGate = null;
+let logoutGate = null, favoriteGate = null;
 const service = { service: 'minimax-studio-backend', status: 'ok' };
 const json = (res, body) => res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
 const data = (res, value) => json(res, { success: true, data: value });
@@ -55,6 +55,7 @@ const server = createServer(async (req, res) => {
   if (work && req.method === 'PUT') {
     let body = '';
     for await (const chunk of req) body += chunk;
+    if (favoriteGate) await favoriteGate;
     Object.assign(work, JSON.parse(body));
     return data(res, work);
   }
@@ -338,13 +339,29 @@ try {
   // While logout hangs, the UI and its handler must reject new generation and
   // duplicate logout, even though the old credential has not cleared yet.
   await page.click('#works-modal-close');
-  await page.click('[data-model="image"]');
-  await page.type('[data-key="prompt"]','offline logout fixture');
+  works.push({id:8,work_type:'speech',title:'OLD ACCOUNT AUDIO',result_data:audio,params:{audio_format:'wav'}});
+  await openGallery();
+  await page.click('[data-id="8"] [data-work-action="view"]');
+  await readyAudio(page,'blob:');
+  const oldUrl = await page.$eval('.audio-download',link=>link.href);
+  await openGallery();
+  let releaseFavorite;
+  favoriteGate = new Promise(resolve=>{releaseFavorite=resolve;});
+  // Observe the promise from the real gallery click, without substituting its behavior.
+  await page.evaluate(()=>{
+    const favorite=app.toggleFavorite.bind(app);
+    app.toggleFavorite=(...args)=>(window.__oldFavorite=favorite(...args));
+  });
+  await page.click('[data-id="8"] [data-work-action="favorite"]');
+  for(let i=0;i<100&&!calls.some(call=>call.pathname==='/api/works/8'&&call.method==='PUT');i++) await delay(10);
+  assert.ok(calls.some(call=>call.pathname==='/api/works/8'&&call.method==='PUT'));
+  await page.click('#works-modal-close');
+  await page.type('[data-key="text"]','offline logout fixture');
   let releaseLogout;
   logoutGate = new Promise(resolve=>{releaseLogout=resolve;});
   const count = path => calls.filter(call=>call.pathname===path).length;
   const beforeLogout = count('/api/auth/logout');
-  const beforeGeneration = count('/api/generate/image');
+  const beforeGeneration = count('/api/generate/speech');
   try {
     await page.click('#user-menu-toggle');
     await page.waitForFunction(() => {
@@ -358,7 +375,11 @@ try {
     assert.equal(await page.$eval('#generate-btn',button=>button.disabled),true);
     await page.evaluate(() => Promise.all([app.handleGenerate(),app.handleLogout()]));
     assert.equal(count('/api/auth/logout'),beforeLogout+1);
-    assert.equal(count('/api/generate/image'),beforeGeneration);
+    assert.equal(count('/api/generate/speech'),beforeGeneration);
+    // Gallery operations cannot start on a departing account.
+    const beforeWorks = count('/api/works/8');
+    await page.evaluate(()=>Promise.all([app.viewWork('8'),app.deleteWork('8')]));
+    assert.equal(count('/api/works/8'),beforeWorks);
   } finally {
     releaseLogout();
     logoutGate = null;
@@ -367,6 +388,31 @@ try {
     !document.querySelector('#generate-btn').disabled);
   assert.equal(await page.evaluate(()=>app.user),null);
   passed('real delayed logout blocks duplicate logout and provider generation until sign-in is requested');
+  assert.equal(await page.$eval('#works-content',el=>el.textContent),'');
+  assert.equal(await page.$('.audio-download'),null);
+  assert.equal(await page.evaluate(async url=>{
+    try { await fetch(url); return false; } catch { return true; }
+  },oldUrl),true);
+  // The replacement account may have the same numeric work ID. Its fresh
+  // list must not be painted by the old account's delayed favorite response.
+  try {
+    works.splice(0,works.length,{id:8,work_type:'speech',title:'NEW ACCOUNT AUDIO',is_favorite:false});
+    await page.type('#auth-email','fixture@example.test');
+    await page.type('#auth-password','fixture-password');
+    await page.click('#auth-submit-btn');
+    await status(page,'已登录');
+    await openGallery();
+    releaseFavorite();
+    favoriteGate = null;
+    await page.evaluate(()=>window.__oldFavorite);
+    assert.deepEqual(await visibleWorkIds(),[8]);
+    assert.equal(await page.$eval('[data-id="8"] .work-title',el=>el.textContent),'NEW ACCOUNT AUDIO');
+    assert.equal(await page.$('[data-id="8"] .work-favorite-badge'),null);
+  } finally {
+    releaseFavorite();
+    favoriteGate=null;
+  }
+  passed('account-switch gallery drops delayed writes, clears historical audio and revokes its Blob URL');
   assert.deepEqual(report.pageErrors, []);
   assert.deepEqual(report.unexpectedRequests, []);
   report.passed = true;

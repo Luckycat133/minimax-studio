@@ -66,6 +66,13 @@ class ResultViewer {
     }
   }
 
+  resetSession() {
+    this.closeLightbox();
+    this.lastLyricsResult = null;
+    this.clearQuota();
+    this.showEmpty();
+  }
+
   revokeBlobUrls() {
     this.studioAudio = null;
     this.blobs.revokeAll();

@@ -13,6 +13,20 @@ class App {
     this.init();
   }
 
+  get user() { return this._user ?? null; }
+  set user(value) {
+    if (value === this._user) return;
+    this._user = value;
+    // Login, logout and backend-driven expiry all use the same identity
+    // boundary. Never carry the old account's gallery, quota or preview over.
+    // Direct Mode is a local experiment; clearing its key keeps local previews.
+    if (this.mode === WORKBENCH_MODE.LEGACY_BACKEND) {
+      this._galleryController?.resetSession();
+      this._viewer?.resetSession();
+      this.quota = null;
+    }
+  }
+
   get directMode() { return isDirectWorkbenchMode(this.mode); }
   get backendReady() { return isBackendWorkbenchReady(this.mode); }
   get _cancellingStudio() { return Boolean(this.studioRunner?.cancelling); }
@@ -93,7 +107,7 @@ class App {
       this._galleryController = new WorksGalleryController({
         getDoc: () => this.worksModal?.ownerDocument || document,
         getWorksModal: () => this.worksModal,
-        getUser: () => this.user,
+        getUser: () => this._sessionController?.loggingOut ? null : this.user,
         isDirectMode: () => this.directMode,
         isLegacyMode: () => this.mode === WORKBENCH_MODE.LEGACY_BACKEND,
         getBackendApi: () => backendApi,
