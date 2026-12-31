@@ -112,6 +112,16 @@ async function status(page, expected) {
       && !document.querySelector('#generate-btn').disabled, { timeout: 6000 }, expected);
 }
 
+async function reloadWithoutStorage(page) {
+  await page.evaluateOnNewDocument(() => {
+    Object.defineProperty(window, 'localStorage', {
+      get() { throw new DOMException('Storage disabled for fixture', 'SecurityError'); }
+    });
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  assert.deepEqual(report.pageErrors, []);
+}
+
 async function readyAudio(page, sourcePrefix) {
   await page.waitForFunction(prefix => {
     const player = document.querySelector('.audio-player');
@@ -161,6 +171,8 @@ try {
   await status(page, '直连 · 未配置密钥');
   assert.equal(await page.evaluate(() => localStorage.getItem('minimax_api_key')), null);
   assert.equal(await page.$eval('#apikey-modal', el => el.classList.contains('open')), true);
+  await reloadWithoutStorage(page);
+  await status(page, '直连 · 未配置密钥');
   await page.type('#apikey-input', fixtureKey);
   await page.click('#apikey-form button[type=submit]');
   await status(page, '直连 · 本页已配置密钥');
@@ -213,7 +225,7 @@ try {
   await page.select('[data-key="response_format"]', 'base64');
   await page.click('#generate-btn');
   await page.waitForFunction(() => document.querySelector('.image-card img')?.naturalWidth === 1);
-  passed('base64 image bytes render through the real image generation UI');
+  passed('Direct audio and image generation work against loopback even when localStorage is denied');
   await context.close();
 
   for (const mode of ['other', 'redirect', 'slow']) {
@@ -387,6 +399,8 @@ try {
   await page.waitForFunction(()=>document.querySelector('#auth-modal').classList.contains('open') &&
     !document.querySelector('#generate-btn').disabled);
   assert.equal(await page.evaluate(()=>app.user),null);
+  assert.equal(await page.$eval('[data-key="text"]', input => input.value), '');
+  assert.equal(await page.$eval('#user-name', el => el.textContent), '');
   passed('real delayed logout blocks duplicate logout and provider generation until sign-in is requested');
   assert.equal(await page.$eval('#works-content',el=>el.textContent),'');
   assert.equal(await page.$('.audio-download'),null);
@@ -413,6 +427,20 @@ try {
     favoriteGate=null;
   }
   passed('account-switch gallery drops delayed writes, clears historical audio and revokes its Blob URL');
+  await reloadWithoutStorage(page);
+  await status(page, '后台模式 · 未登录');
+  await page.type('#auth-email', 'fixture@example.invalid');
+  await page.type('#auth-password', 'fixture-pass');
+  await page.click('#auth-submit-btn');
+  await status(page, '后台模式 · 已登录');
+  assert.equal(await page.$eval('#auth-password', el => el.value), '');
+  await openGallery();
+  assert.deepEqual(await visibleWorkIds(), [8]);
+  await page.click('#works-modal-close');
+  await page.evaluate(() => app.handleLogout());
+  await status(page, '后台模式 · 未登录');
+  assert.equal(await page.evaluate(() => backendApi.isAuthenticated()), false);
+  passed('denied browser storage permits an in-memory legacy session and local logout');
   assert.deepEqual(report.pageErrors, []);
   assert.deepEqual(report.unexpectedRequests, []);
   report.passed = true;

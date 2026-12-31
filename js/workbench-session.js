@@ -258,6 +258,7 @@ class WorkbenchSessionController {
   }
 
   async checkAuth() {
+    if (!this.legacyMode) return;
     const backend = this.getBackendApi();
     if (backend?.isAuthenticated()) {
       try {
@@ -284,6 +285,8 @@ class WorkbenchSessionController {
   }
 
   closeAuthModal() {
+    const password = this.doc.getElementById('auth-password');
+    if (password) password.value = '';
     this.getAuthModal()?.classList.remove('open');
   }
 
@@ -347,7 +350,7 @@ class WorkbenchSessionController {
     const user = this.getUser();
     if (userMenu) {
       userMenu.style.display = isAuthenticated ? 'flex' : 'none';
-      if (userName && user) userName.textContent = user.username || '用户';
+      if (userName) userName.textContent = isAuthenticated && user ? (user.username || '用户') : '';
     }
     this.updateApiStatus();
   }

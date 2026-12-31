@@ -54,6 +54,38 @@ async function fixture(t, onRequest) {
 }
 const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jrpQAAAAASUVORK5CYII=';
 
+test('legacy logout discards the old prompt and in-flight reference upload but keeps new signed-out drafts', async t => {
+  const {app, doc} = await fixture(t, async (path, options, json) => {
+    assert.equal(path, '/api/auth/logout');
+    return json({});
+  });
+  const win = doc.defaultView;
+  let reader;
+  win.FileReader = class {
+    readAsDataURL() { reader = this; }
+  };
+  const mode = doc.querySelector('[data-key="mode"]');
+  mode.value = 'i2i';
+  mode.dispatchEvent(new win.Event('change'));
+  const input = doc.querySelector('[data-key="subject_reference_image"]');
+  Object.defineProperty(input, 'files', {value:[new win.File(['fixture'], 'private.png', {type:'image/png'})]});
+  input.dispatchEvent(new win.Event('change'));
+  assert.ok(reader);
+  await app.handleLogout();
+  assert.equal(app.getParams().prompt, '');
+  assert.equal(app.getParams().mode, 't2i');
+  assert.equal(doc.querySelector('#user-name').textContent, '');
+  doc.querySelector('[data-key="prompt"]').value = 'new draft entered before login';
+  doc.querySelector('#auth-email').value = 'fixture@example.test';
+  doc.querySelector('#auth-password').value = 'fixture-password';
+  await app.handleAuthSubmit();
+  reader.onload({target:{result:'data:image/png;base64,' + png}});
+  assert.equal(app.uploadedImageData, null);
+  assert.equal(doc.querySelector('.file-upload-preview'), null);
+  assert.equal(app.getParams().prompt, 'new draft entered before login');
+  assert.equal(doc.querySelector('#auth-password').value, '');
+});
+
 test('pending legacy logout blocks a second logout and generation through the actual workbench', async t=>{
   const release=deferred();
   const f=await fixture(t,async (path,_options,json)=>{
@@ -222,9 +254,13 @@ test('refresh failure closes the old gallery and lightbox and removes its previo
   assert.ok(f.doc.querySelector('.image-card'));
   f.doc.querySelector('[data-lightbox-index]').click();
   assert.equal(f.doc.querySelector('#image-lightbox').classList.contains('open'),true);
+  f.doc.querySelector('[data-key="prompt"]').value = 'private description';
+  f.app.uploadedImageData = 'data:image/png;base64,' + png;
   expired=true;
   await f.app.showWorksModal();
   assert.equal(f.app.user,null);
+  assert.equal(f.app.getParams().prompt, '');
+  assert.equal(f.app.uploadedImageData, null);
   assert.equal(f.doc.querySelector('#image-lightbox').classList.contains('open'),false);
   assert.equal(f.doc.querySelector('#lightbox-image').getAttribute('src'),'');
   assert.equal(f.doc.querySelector('.image-card'),null);

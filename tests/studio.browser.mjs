@@ -50,7 +50,26 @@ try {
   const content = await downloadStudioAudio(page, 'minimax_music.wav');
   assert.deepEqual(content, readFileSync(new URL('../server/fixtures/preview.wav',import.meta.url)));
   assert.equal(methods.filter(x=>x==='POST').length,cases.length);
+  await page.evaluateOnNewDocument(() => {
+    for (const key of ['localStorage', 'sessionStorage']) {
+      Object.defineProperty(window, key, {
+        get() { throw new DOMException('Storage disabled for fixture', 'SecurityError'); }
+      });
+    }
+  });
+  await page.reload();
+  assert.deepEqual(pageErrors, []);
+  await page.waitForFunction(()=>document.querySelector('#api-status').textContent.includes('零额度'));
+  await page.click('[data-model="chat"]');
+  await page.type('[data-key="messages"]','storage blocked');
+  await page.click('#generate-btn');
+  await page.waitForSelector('#result-content pre',{visible:true});
+  const beforeMemoryResume = methods.length;
+  await page.click('#studio-resume');
+  await page.waitForFunction(()=>!document.querySelector('#generate-btn').disabled);
+  assert.deepEqual(methods.slice(beforeMemoryResume), ['GET']);
+  assert.equal(methods.filter(x=>x==='POST').length,cases.length+1);
   assert.deepEqual(pageErrors,[]);
   assert.deepEqual(external,[]);
-  console.log('PASS: default localhost studio, five multimodal UI actions, reload and byte-checked download, no external traffic');
+  console.log('PASS: default localhost studio, five multimodal UI actions, reload and byte-checked download, memory-only recovery with storage denied, no external traffic');
 } finally { await browser?.close(); await app.close(); }

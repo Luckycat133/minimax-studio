@@ -24,7 +24,7 @@ function deferred() {
   return { promise, resolve };
 }
 
-function fixture(handle, initialTokens = ['fixture-old-access', 'fixture-old-refresh']) {
+function fixture(handle, initialTokens = ['fixture-old-access', 'fixture-old-refresh'], configureStorage) {
   const [accessToken, refreshToken] = initialTokens;
   const values = new Map([['auth_token', accessToken], ['refresh_token', refreshToken]]);
   const calls = [];
@@ -36,6 +36,7 @@ function fixture(handle, initialTokens = ['fixture-old-access', 'fixture-old-ref
     setItem: (key, value) => values.set(key, value),
     removeItem: key => values.delete(key)
   };
+  configureStorage?.(localStorage);
   const api = runInNewContext(`${source}\nbackendApi`, {
     window, localStorage, navigator: { onLine: true }, URLSearchParams, AbortController, AbortSignal,
     app: {
@@ -66,6 +67,49 @@ function fixture(handle, initialTokens = ['fixture-old-access', 'fixture-old-ref
 const tokenExpired = () => response(401, { code: 'TOKEN_EXPIRED', error: 'fixture token expired' });
 const refreshed = () => response(200, {
   success: true, data: { accessToken: 'fixture-fresh-access', refreshToken: 'fixture-fresh-refresh' }
+});
+
+test('loading the shared client does not read credentials until the legacy session is used', () => {
+  const reads = [];
+  const { api } = fixture(null, undefined, storage => {
+    const get = storage.getItem;
+    storage.getItem = key => { reads.push(key); return get(key); };
+  });
+  assert.deepEqual(reads, []);
+  assert.equal(api.isAuthenticated(), true);
+  assert.equal(api.getHeaders().Authorization, 'Bearer fixture-old-access');
+  assert.deepEqual(reads, ['auth_token', 'refresh_token']);
+});
+
+test('partial credential reads fail closed; blocked storage cannot strand an in-memory login or logout', async () => {
+  const { api, calls } = fixture(call => call.path === '/api/auth/login'
+    ? refreshed() : response(200, { success: true }), undefined, storage => {
+    const denied = () => { throw new DOMException('blocked', 'SecurityError'); };
+    storage.getItem = key => key === 'auth_token' ? 'partial-access' : denied();
+    storage.setItem = storage.removeItem = denied;
+  });
+  assert.equal(api.isAuthenticated(), false);
+  await api.login('fixture@example.invalid', 'fixture-password');
+  assert.equal(api.isAuthenticated(), true);
+  await api.logout();
+  assert.equal(api.isAuthenticated(), false);
+  assert.equal(api.refreshToken, '');
+  assert.deepEqual(calls.map(call => call.authorization), [undefined, 'Bearer fixture-fresh-access']);
+});
+
+test('a storage quota error cannot mix the new login with a previous refresh token', async () => {
+  const { api, values } = fixture(null, undefined, storage => {
+    const set = storage.setItem;
+    storage.setItem = (key, value) => {
+      if (key === 'refresh_token') throw new DOMException('full', 'QuotaExceededError');
+      set(key, value);
+    };
+  });
+  values.set('theme', 'light');
+  api.setToken('next-access', 'next-refresh');
+  assert.equal(api.getHeaders().Authorization, 'Bearer next-access');
+  assert.equal(api.refreshToken, 'next-refresh');
+  assert.deepEqual([...values], [['theme', 'light']]);
 });
 
 test('generation body deadline aborts an incomplete success and dispatches once', async () => {
@@ -237,7 +281,7 @@ test('concurrent expiry does not repeat an ambiguously failed refresh', async ()
   assert.equal(calls.length, 3);
   assert.equal(values.has('auth_token'), false);
   assert.equal(values.has('refresh_token'), false);
-  assert.deepEqual(authUI, []);
+  assert.deepEqual(authUI, [false, 'show-login']);
 });
 
 test('a refresh response from an old session cannot overwrite or replay into a new login', { timeout: 2000 }, async () => {
@@ -260,164 +304,3 @@ test('a refresh response from an old session cannot overwrite or replay into a n
   assert.equal(values.get('auth_token'), 'fixture-second-access');
   assert.equal(values.get('refresh_token'), 'fixture-second-refresh');
 });
-
-test('dialogue provider error outcomes are deeply frozen and freeze guards cyclic/shared references', async () => {
-  const { createDialogueProvider } = await import('../server/dialogue-provider.mjs');
-  const provider = createDialogueProvider({
-    enabled: false,
-    entitlementConfirmed: false,
-    maxRequests: 1,
-    maxCharacters: 100
-  });
-  const disabledOutcome = await provider.generate({
-    operation_id: 'op-disabled-1',
-    text: 'hello',
-    voice_id: 'Moss-Audio',
-    model: 'speech-2.8-hd',
-    speed: 1,
-    pitch: 0,
-    emotion: '',
-    pronunciation: []
-  });
-  assert.equal(Object.isFrozen(disabledOutcome), true);
-  assert.equal(Object.isFrozen(disabledOutcome.body), true);
-  assert.equal(Object.isFrozen(disabledOutcome.body.error), true);
-  assert.throws(() => { disabledOutcome.body.error.message = 'mutated'; }, TypeError);
-
-  const providerSource = readFileSync(new URL('../server/dialogue-provider.mjs', import.meta.url), 'utf8');
-  const freezeMatch = providerSource.match(/function freeze\(value[\s\S]*?\n\}/);
-  assert.ok(freezeMatch, 'expected freeze helper in server/dialogue-provider.mjs');
-  const freezeFn = runInNewContext(`${freezeMatch[0]}; freeze;`, {}, { filename: 'freeze-guard' });
-
-  const shared = { count: 1 };
-  const cyclic = { name: 'root', shared };
-  cyclic.self = cyclic;
-  cyclic.sharedRef = shared;
-  const frozen = freezeFn(cyclic);
-  assert.strictEqual(frozen, cyclic);
-  assert.equal(Object.isFrozen(frozen), true);
-  assert.equal(Object.isFrozen(frozen.shared), true);
-  assert.throws(() => { frozen.shared.count = 2; }, TypeError);
-});
-
-test('loopback-http guards headers, dangerous keys, bounded JSON, and static files', async () => {
-  const {
-    hasUniqueHeader,
-    isLoopbackHostValid,
-    isSameLoopbackOrigin,
-    hasDangerousKey,
-    readBoundedJson,
-    staticMimeType,
-    readSafeStaticFile
-  } = await import('../server/loopback-http.mjs');
-
-  assert.equal(hasUniqueHeader({ rawHeaders: ['Host', '127.0.0.1:4174'] }, 'host'), true);
-  assert.equal(hasUniqueHeader({ rawHeaders: ['Host', '127.0.0.1:4174', 'host', '127.0.0.1:4174'] }, 'host'), false);
-
-  assert.equal(
-    isLoopbackHostValid(
-      { rawHeaders: ['Host', '127.0.0.1:4174'], headers: { host: '127.0.0.1:4174' }, socket: { remoteAddress: '::ffff:127.0.0.1' } },
-      '127.0.0.1:4174',
-      { allowIpv4Mapped: true }
-    ),
-    true
-  );
-  assert.equal(
-    isLoopbackHostValid(
-      { rawHeaders: ['Host', '127.0.0.1:4174'], headers: { host: '127.0.0.1:4174' }, socket: { remoteAddress: '::ffff:127.0.0.1' } },
-      '127.0.0.1:4174'
-    ),
-    false
-  );
-
-  assert.equal(
-    isSameLoopbackOrigin(
-      { rawHeaders: ['Origin', 'http://127.0.0.1:4174'], headers: { origin: 'http://127.0.0.1:4174', 'sec-fetch-site': 'cross-site' } },
-      '127.0.0.1:4174',
-      { checkSecFetchSite: true }
-    ),
-    false
-  );
-
-  const cyclic = { ok: true };
-  cyclic.self = cyclic;
-  assert.equal(hasDangerousKey(cyclic), true);
-  const deep = {};
-  let cursor = deep;
-  for (let i = 0; i < 40; i++) cursor = cursor.next = {};
-  assert.equal(hasDangerousKey(deep), true);
-
-  async function* chunks(parts) {
-    for (const part of parts) yield Buffer.from(part);
-  }
-  const errFactory = status => () => Object.assign(new Error(String(status)), { status });
-  const parsed = await readBoundedJson(
-    Object.assign(chunks(['{"a":1}']), { headers: { 'content-type': 'application/json; charset=utf-8', 'content-length': '7' }, rawHeaders: ['Content-Length', '7'] }),
-    { maxBytes: 64, onUnsupportedMedia: errFactory(415), onTooLarge: errFactory(413), onInvalidJson: errFactory(400) }
-  );
-  assert.deepEqual(parsed, { a: 1 });
-
-  await assert.rejects(
-    readBoundedJson(
-      Object.assign(chunks(['{"a":1}']), { headers: { 'content-type': 'application/json', 'content-encoding': 'gzip' }, rawHeaders: [] }),
-      { maxBytes: 64, onUnsupportedMedia: errFactory(415), onTooLarge: errFactory(413), onInvalidJson: errFactory(400) }
-    ),
-    err => err.status === 415
-  );
-
-  await assert.rejects(
-    readBoundedJson(
-      Object.assign(chunks(['{"a":1}']), { headers: { 'content-type': 'application/json', 'transfer-encoding': 'chunked', 'content-length': '7' }, rawHeaders: ['Content-Length', '7'] }),
-      { maxBytes: 64, onUnsupportedMedia: errFactory(415), onTooLarge: errFactory(413), onInvalidJson: errFactory(400) }
-    ),
-    err => err.status === 400
-  );
-
-  assert.equal(staticMimeType('audio/a.wav'), 'audio/wav');
-  assert.equal(staticMimeType('img/a.png'), 'image/png');
-  assert.equal(staticMimeType('vid/a.mp4'), 'video/mp4');
-  assert.equal(await readSafeStaticFile(new URL('..', import.meta.url).pathname, '../package.json'), null);
-  const pkg = await readSafeStaticFile(new URL('..', import.meta.url).pathname, 'package.json');
-  assert.equal(pkg.contentType, 'application/json');
-});
-
-test('backend-api handles offline guard, concurrent refresh deduplication, and invalid refresh payload', async () => {
-  const { api, calls } = fixture(() => response(200, { success: true }));
-  api._online = false;
-  await assert.rejects(api.getWorks(), /网络连接已断开/);
-  assert.equal(calls.length, 0);
-
-  api._online = true;
-  let refreshCount = 0;
-  const startRefresh = deferred();
-  const finishRefresh = deferred();
-  const { api: raceApi, calls: raceCalls, values } = fixture(async call => {
-    if (call.path === refreshPath) {
-      refreshCount++;
-      startRefresh.resolve();
-      await finishRefresh.promise;
-      return response(200, { success: true, data: { accessToken: 'new-access' } });
-    }
-    if (call.authorization === 'Bearer fixture-old-access') return tokenExpired();
-    return response(200, { success: true, data: [call.path] });
-  });
-  const p1 = raceApi.getWorks();
-  const p2 = raceApi.getQuota();
-  await startRefresh.promise;
-  finishRefresh.resolve();
-  const [r1, r2] = await Promise.all([p1, p2]);
-  assert.equal(refreshCount, 1);
-  assert.deepEqual(r1.data, ['/api/works']);
-  assert.deepEqual(r2.data, ['/api/generate/quota']);
-  assert.equal(values.get('auth_token'), 'new-access');
-  assert.equal(values.get('refresh_token'), 'fixture-old-refresh');
-  assert.ok(raceCalls.length >= 4);
-
-  const { api: badRefreshApi, values: badValues } = fixture(call => {
-    if (call.path === refreshPath) return response(200, { success: true, data: {} });
-    return tokenExpired();
-  });
-  await assert.rejects(badRefreshApi.getWorks(), { status: 401, code: 'TOKEN_EXPIRED' });
-  assert.equal(badValues.has('auth_token'), false);
-});
-

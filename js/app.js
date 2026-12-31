@@ -16,11 +16,14 @@ class App {
   get user() { return this._user ?? null; }
   set user(value) {
     if (value === this._user) return;
+    const previousUser = this._user;
     this._user = value;
     // Login, logout and backend-driven expiry all use the same identity
-    // boundary. Never carry the old account's gallery, quota or preview over.
+    // boundary. Clear the departing account's draft and invalidate pending
+    // file reads, but preserve drafts typed before signing in.
     // Direct Mode is a local experiment; clearing its key keeps local previews.
     if (this.mode === WORKBENCH_MODE.LEGACY_BACKEND) {
+      if (previousUser) this._configController?.reset(MODEL_CONFIGS[this.currentModel]);
       this._galleryController?.resetSession();
       this._viewer?.resetSession();
       this.quota = null;

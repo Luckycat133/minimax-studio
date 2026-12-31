@@ -2,8 +2,9 @@ const API_BASE = window.location.origin;
 
 class BackendAPI {
   constructor() {
-    this.token = localStorage.getItem('auth_token') || '';
-    this.refreshToken = localStorage.getItem('refresh_token') || '';
+    // This script also boots Direct and Controlled modes. Only a legacy
+    // session should touch persisted credentials, and storage may be denied.
+    this._tokens = null;
     this.csrfToken = '';
     this.csrfSession = '';
     this.user = null;
@@ -24,6 +25,22 @@ class BackendAPI {
     });
   }
 
+  _sessionTokens() {
+    if (this._tokens) return this._tokens;
+    try {
+      const token = localStorage.getItem('auth_token') || '';
+      const refreshToken = token ? localStorage.getItem('refresh_token') || '' : '';
+      this._tokens = { token, refreshToken };
+    } catch {
+      // Never adopt a partially read pair. Keep this decision for the page.
+      this._tokens = { token: '', refreshToken: '' };
+    }
+    return this._tokens;
+  }
+
+  get token() { return this._sessionTokens().token; }
+  get refreshToken() { return this._sessionTokens().refreshToken; }
+
   async _fetchCsrfToken() {
     try {
       const { response, data } = await this._readJSON('/api/csrf-token');
@@ -42,12 +59,21 @@ class BackendAPI {
   }
 
   _storeTokens(accessToken, refreshToken) {
-    this.token = accessToken;
-    this.refreshToken = refreshToken || '';
-    if (this.token) localStorage.setItem('auth_token', this.token);
-    else localStorage.removeItem('auth_token');
-    if (this.refreshToken) localStorage.setItem('refresh_token', this.refreshToken);
-    else localStorage.removeItem('refresh_token');
+    this._tokens = { token: accessToken || '', refreshToken: accessToken && refreshToken || '' };
+    if (this.token) {
+      try {
+        localStorage.setItem('auth_token', this.token);
+        if (this.refreshToken) localStorage.setItem('refresh_token', this.refreshToken);
+        else localStorage.removeItem('refresh_token');
+        return;
+      } catch {
+        // A quota failure on the second write can leave two different
+        // sessions on disk. Keep the new pair in memory and discard both keys.
+      }
+    }
+    for (const key of ['auth_token', 'refresh_token']) {
+      try { localStorage.removeItem(key); } catch { /* Storage unavailable. */ }
+    }
   }
 
   clearToken() {
