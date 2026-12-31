@@ -49,6 +49,7 @@ class ResultViewer {
     this.onSendLyricsToMusic = onSendLyricsToMusic;
     this.onCopyLyrics = onCopyLyrics;
     this.lastLyricsResult = null;
+    this.studioAudio = null;
   }
 
   _showContentArea() {
@@ -56,25 +57,17 @@ class ResultViewer {
     if (this.resultContent) this.resultContent.style.display = 'block';
   }
 
-  _renderHtml(element, html) {
-    if (!element) return;
-    if (this.templates?.setContainerHtml) {
-      this.templates.setContainerHtml(element, html);
-    } else {
-      element.innerHTML = html;
-    }
-  }
-
   showEmpty() {
     this.revokeBlobUrls();
     if (this.resultEmpty) this.resultEmpty.style.display = 'flex';
     if (this.resultContent) {
       this.resultContent.style.display = 'none';
-      this._renderHtml(this.resultContent, '');
+      this.resultContent.innerHTML = '';
     }
   }
 
   revokeBlobUrls() {
+    this.studioAudio = null;
     this.blobs.revokeAll();
   }
 
@@ -84,26 +77,45 @@ class ResultViewer {
 
   renderQuota(quota) {
     if (!quota || !this.quotaDisplay) return;
-    this._renderHtml(this.quotaDisplay, this.templates.quotaDisplay(quota));
+    this.quotaDisplay.innerHTML = this.templates.quotaDisplay(quota);
   }
 
   clearQuota() {
     if (this.quotaDisplay) this.quotaDisplay.innerHTML = '';
   }
 
+  captureStudioAudio(id) {
+    return this.studioAudio?.id === id ? this.studioAudio : null;
+  }
+
+  renderStudioError(message, preview) {
+    // Preserve only the exact, still-displayed verified download selected for refresh.
+    if (!preview || preview !== this.studioAudio || !preview.link.isConnected ||
+        preview.link !== this.resultContent.querySelector('.audio-download') ||
+        preview.link.href !== preview.href || !this.blobs.urls.includes(preview.href)) {
+      return this.renderError(message);
+    }
+    const notice = this.resultContent.querySelector('.studio-refresh-error')
+      || this.resultContent.ownerDocument.createElement('p');
+    notice.className = 'studio-refresh-error';
+    notice.setAttribute('role', 'alert');
+    notice.textContent = '恢复失败：' + message + '。本页上次已校验的音频仍可下载，请及时另存。';
+    if (!notice.isConnected) this.resultContent.prepend(notice);
+  }
+
   renderError(message) {
     this.revokeBlobUrls();
     this._showContentArea();
-    this._renderHtml(this.resultContent, this.templates.errorResult(message));
+    this.resultContent.innerHTML = this.templates.errorResult(message);
   }
 
   renderQuotaError(error) {
     this.revokeBlobUrls();
     this._showContentArea();
-    this._renderHtml(this.resultContent, this.templates.quotaErrorResult(error));
+    this.resultContent.innerHTML = this.templates.quotaErrorResult(error);
   }
 
-  renderResult(modelType, result, params = {}, { localStudio = false, verifiedAudio = null } = {}) {
+  renderResult(modelType, result, params = {}, { localStudio = false, verifiedAudio = null, operationId = null } = {}) {
     this._showContentArea();
     this.revokeBlobUrls();
     const doc = this.resultContent.ownerDocument;
@@ -114,7 +126,7 @@ class ResultViewer {
         break;
       case 'speech':
       case 'music':
-        this.renderAudioResult(result, params, modelType, { localStudio, verifiedAudio });
+        this.renderAudioResult(result, params, modelType, { localStudio, verifiedAudio, operationId });
         break;
       case 'lyrics':
         this.renderLyricsResult(result);
@@ -149,7 +161,7 @@ class ResultViewer {
       value => this.mediaApi.getMediaUrl(value)
     );
     this._showContentArea();
-    this._renderHtml(this.resultContent, this.templates.imageResult(images, result.metadata));
+    this.resultContent.innerHTML = this.templates.imageResult(images, result.metadata);
 
     this.resultContent.querySelectorAll('[data-lightbox-index]').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -159,7 +171,7 @@ class ResultViewer {
     });
   }
 
-  renderAudioResult(result, params = {}, modelType = 'speech', { localStudio = false, verifiedAudio = null } = {}) {
+  renderAudioResult(result, params = {}, modelType = 'speech', { localStudio = false, verifiedAudio = null, operationId = null } = {}) {
     const resolved = _GALLERY_HELPERS.resolveAudioPlayback(result, params, {
       localStudio,
       verifiedAudio,
@@ -169,13 +181,17 @@ class ResultViewer {
     });
     const audioSrc = resolved.remoteUrl || this.createBlobUrl(resolved.blob);
     this._showContentArea();
-    this._renderHtml(this.resultContent, this.templates.audioResult(
+    this.resultContent.innerHTML = this.templates.audioResult(
       resolved.audioFormat,
       modelType,
       resolved.info,
       resolved.openAsRemoteLink
-    ));
-    this.resultContent.querySelector('.audio-download').href = audioSrc;
+    );
+    const link = this.resultContent.querySelector('.audio-download');
+    link.href = audioSrc;
+    if (localStudio && verifiedAudio && operationId) {
+      this.studioAudio = { id: operationId, link, href: link.href };
+    }
     const player = this.resultContent.querySelector('.audio-player');
     const playbackStatus = this.resultContent.querySelector('.audio-playback-status');
     player.addEventListener('error', () => {
@@ -187,7 +203,7 @@ class ResultViewer {
   renderLyricsResult(result) {
     _GALLERY_HELPERS.validateLyricsPayload(result);
     this._showContentArea();
-    this._renderHtml(this.resultContent, this.templates.lyricsResult(result));
+    this.resultContent.innerHTML = this.templates.lyricsResult(result);
     this.lastLyricsResult = result;
 
     const sendBtn = this.resultContent.querySelector('#send-lyrics-to-music-btn');
@@ -216,8 +232,6 @@ class ResultViewer {
 
   openLightbox(src) {
     if (!this.lightbox || !this.lightboxImage || typeof src !== 'string') return;
-    const trimmed = src.trim();
-    if (/^(?:javascript|vbscript):/i.test(trimmed) || /^data:text\/html/i.test(trimmed)) return;
     const safeSrc = /^data:image\/(?:png|jpe?g);base64,[A-Za-z0-9+/=]+$/i.test(src) || src.startsWith('blob:')
       ? src
       : this.mediaApi.getMediaUrl(src);

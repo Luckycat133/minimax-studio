@@ -147,10 +147,10 @@ test('workbench-session: mode boundaries, auth validation, memory-only key helpe
     resumeHidden: false,
     generateDisabled: true
   });
-  session.clearExpiredStudioHandle(fakeStudio, { status: 404 });
+  session.clearExpiredStudioHandle(fakeStudio, { status: 404 }, currentOp);
   assert.equal(currentOp, null);
   fakeStudio.rememberResult('2'.repeat(32));
-  session.clearExpiredStudioHandle(fakeStudio, { status: 404 });
+  session.clearExpiredStudioHandle(fakeStudio, { status: 404 }, lastOp);
   assert.equal(lastOp, null);
 
   const directOutcome = await session.dispatchModelGeneration({
@@ -235,7 +235,6 @@ test('index.html script chain boots cleanly in jsdom across Unavailable, Control
     'js/utils.js',
     'js/templates.js',
     'js/api.js',
-    'js/studio-operation-api.js',
     'js/backend-api.js',
     'js/workbench-mode.js',
     'js/workbench-session.js',
@@ -243,7 +242,6 @@ test('index.html script chain boots cleanly in jsdom across Unavailable, Control
     'js/config-panel.js',
     'js/result-viewer.js',
     'js/studio-runner.js',
-    'js/workbench-generation.js',
     'js/app.js'
   ]);
   const combinedScript = scriptPaths

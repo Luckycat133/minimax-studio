@@ -103,10 +103,10 @@ function computeStudioActionVisibility(localStudio, isGenerating = false) {
   };
 }
 
-function clearExpiredStudioHandle(localStudio, error) {
-  if (!localStudio || error?.status !== 404) return;
-  if (localStudio.remembered()) localStudio.remember(null);
-  else localStudio.rememberResult(null);
+function clearExpiredStudioHandle(localStudio, error, id) {
+  if (!localStudio || !id || error?.status !== 404) return;
+  if (localStudio.remembered() === id) localStudio.remember(null);
+  if (localStudio.last === id) localStudio.rememberResult(null);
 }
 
 async function dispatchModelGeneration({

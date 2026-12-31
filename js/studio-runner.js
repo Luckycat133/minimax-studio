@@ -37,6 +37,7 @@ class StudioOperationRunner {
     getCurrentModel,
     onSwitchModel,
     onRenderResult,
+    captureAudioPreview,
     onShowEmpty,
     onRenderError,
     onToast
@@ -50,6 +51,7 @@ class StudioOperationRunner {
     this.getCurrentModel = getCurrentModel;
     this.onSwitchModel = onSwitchModel;
     this.onRenderResult = onRenderResult;
+    this.captureAudioPreview = captureAudioPreview;
     this.onShowEmpty = onShowEmpty;
     this.onRenderError = onRenderError;
     this.onToast = onToast;
@@ -74,7 +76,7 @@ class StudioOperationRunner {
     if (this.generateBtn) this.generateBtn.disabled = visibility.generateDisabled;
   }
 
-  async run(action) {
+  async run(action, { id, preview } = {}) {
     this.onSetGenerating(true);
     const controller = new AbortController();
     this.controller = controller;
@@ -82,6 +84,9 @@ class StudioOperationRunner {
     let audio = null;
     try {
       const pending = action(controller.signal);
+      // start() allocates and remembers its ID before its first await. Keep it
+      // even when a definitive submission rejection clears the pending handle.
+      id ??= this.remembered();
       this.updateActions();
       state = await pending;
       if (state.status === 'completed' && ['speech', 'music'].includes(state.modality)) {
@@ -90,8 +95,11 @@ class StudioOperationRunner {
       controller.signal.throwIfAborted();
     } catch (error) {
       state = null; // Never expose a partial or unverified WAV.
-      _STUDIO_SESSION.clearExpiredStudioHandle(this.localStudio, error);
-      if (!controller.signal.aborted) this.onRenderError(error.message || '本地任务未完成');
+      if (!controller.signal.aborted) {
+        _STUDIO_SESSION.clearExpiredStudioHandle(this.localStudio, error, id);
+        const isSameResult = !this.remembered() && (!this.localStudio.last || this.localStudio.last === id);
+        this.onRenderError(error.message || '本地任务未完成', isSameResult ? preview : null);
+      }
     } finally {
       this.onSetGenerating(false);
       this.controller = null;
@@ -131,9 +139,11 @@ class StudioOperationRunner {
   }
 
   async resume() {
-    const id = this.localStudio?.remembered() || this.localStudio?.last;
+    const pending = this.remembered();
+    const id = pending || this.localStudio?.last;
     if (id && !this.isGenerating() && !this.cancelling) {
-      await this.run(signal => this.localStudio.poll(id, signal));
+      const preview = !pending ? this.captureAudioPreview?.(id) : null;
+      await this.run(signal => this.localStudio.poll(id, signal), { id, preview });
     }
   }
 
@@ -142,17 +152,19 @@ class StudioOperationRunner {
     if (!id || this.cancelling) return;
     this.cancelling = true;
     const previousPresentation = this.lastPresentation;
+    const alreadyPresented = () => this.lastPresentation !== previousPresentation && this.lastPresentation?.id === id;
     this.updateActions();
     try {
       // Server decides whether cancellation or completion won.
       const state = await this.localStudio.cancel(id);
       // Polling may have already shown this operation while DELETE was in flight.
-      if (this.lastPresentation !== previousPresentation && this.lastPresentation?.id === id) return;
+      if (alreadyPresented()) return;
       if (state.status === 'cancelled') this.controller?.abort();
       if (state.status === 'cancelled') this.presentState(state);
-      else if (!this.isGenerating()) await this.run(() => Promise.resolve(state));
+      else if (!this.isGenerating()) await this.run(() => Promise.resolve(state), { id });
     } catch (error) {
-      if (error.status === 404 && !this.isGenerating()) this.localStudio.remember(null);
+      if (alreadyPresented()) return;
+      if (!this.isGenerating()) _STUDIO_SESSION.clearExpiredStudioHandle(this.localStudio, error, id);
       this.onRenderError(error.message || '取消结果未知');
     } finally {
       this.cancelling = false;

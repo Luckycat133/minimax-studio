@@ -14,6 +14,7 @@ const faults = [429, 502, 504];
 const watched = [];
 const credentialHeaders = [];
 let firstAudio = true;
+let rejectNextPost = false, expiredPath = null;
 let browser;
 let origin;
 const proxy = createServer((req, res) => {
@@ -24,6 +25,11 @@ const proxy = createServer((req, res) => {
     if (req.headers.authorization || req.headers.cookie) credentialHeaders.push(req.method);
   }
   const idRoute = /^\/api\/studio\/operations\/[0-9a-f]{32}$/;
+  if (req.method === 'POST' && isOperation && rejectNextPost) {
+    rejectNextPost = false;
+    return res.writeHead(404).end();
+  }
+  if (req.method === 'GET' && path === expiredPath) return res.writeHead(404).end();
   if (req.method === 'GET' && idRoute.test(path) && faults.length) {
     const status = faults.shift();
     res.writeHead(status, {'Content-Type':'text/html',...(status === 429 ? {'Retry-After':'1'} : {})});
@@ -111,10 +117,34 @@ try {
   assert.deepEqual(storage.writes, []);
   assert.equal(storage.pending, null);
   assert.equal(storage.last, original.split('/').at(-1));
+  // A rejected new submission has a different ID: its 404 must not forget
+  // the previously completed result. Recover from the button by GET only.
+  rejectNextPost = true;
+  await page.type('[data-key="text"]','new local fixture');
+  await page.click('#generate-btn');
+  await page.waitForSelector('#studio-resume',{visible:true});
+  await page.waitForFunction(()=>document.querySelector('#result-content').innerText.includes('已过期'));
+  assert.equal(await page.evaluate(()=>sessionStorage.getItem('minimax_studio_result')), storage.last);
+  await page.click('#studio-resume');
+  await page.waitForSelector('.audio-download',{visible:true});
+  assert.deepEqual(await downloadStudioAudio(page, 'minimax_speech.wav'), fixture);
+
+  // Only the 404 for the actual last result expires that handle. Its exact
+  // in-page verified Blob remains downloadable without substituting new bytes.
+  const oldLink = await page.$eval('.audio-download', link => link.href);
+  expiredPath = original;
+  await page.click('#studio-resume');
+  await page.waitForSelector('.studio-refresh-error[role=alert]',{visible:true});
+  assert.equal(await page.$eval('.audio-download',link=>link.href), oldLink);
+  assert.deepEqual(await downloadStudioAudio(page, 'minimax_speech.wav'), fixture);
+  assert.equal(await page.evaluate(()=>sessionStorage.getItem('minimax_studio_result')),null);
+  assert.equal(await page.$eval('#studio-resume',button=>button.hidden),true);
+  assert.equal(watched.filter(x=>x.method==='POST').length,2);
+  assert.deepEqual(await page.evaluate(()=>window.__studioLocalWrites), []);
   assert.deepEqual(credentialHeaders, []);
   assert.deepEqual(external, []);
   assert.deepEqual(errors, []);
-  console.log('PASS: refused truncated streamed WAV, resumed exact bytes by GET after 429/502/504, no key storage or outbound calls');
+  console.log('PASS: refused truncated streamed WAV, resumed exact bytes by GET after 429/502/504, preserved the correct verified WAV across unrelated and matching 404s; no key storage or outbound calls');
 } finally {
   await browser?.close();
   if (proxy.listening) await new Promise(resolve=>proxy.close(resolve));

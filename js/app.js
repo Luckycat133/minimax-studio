@@ -130,7 +130,6 @@ class App {
     let storage;
     try { storage = window.sessionStorage; } catch {}
     this.localStudio = new StudioOperationAPI({ storage });
-    const verifiedOwners = new WeakMap();
     this.studioRunner = new StudioOperationRunner({
       localStudio: this.localStudio,
       cancelBtn: this.studioCancel,
@@ -140,29 +139,10 @@ class App {
       isGenerating: () => this.isGenerating,
       getCurrentModel: () => this.currentModel,
       onSwitchModel: modality => this.switchModel(modality),
-      onRenderResult: (result, params, audio, id) => {
-        this.renderResult(result, params, audio);
-        const link = audio && this.resultContent.querySelector('.audio-download');
-        if (link) verifiedOwners.set(link, id);
-      },
+      onRenderResult: (result, params, audio, id) => this.renderResult(result, params, audio, id),
+      captureAudioPreview: id => this._ensureViewer().captureStudioAudio(id),
+      onRenderError: (message, preview) => this._ensureViewer().renderStudioError(message, preview),
       onShowEmpty: () => this.showEmpty(),
-      onRenderError: message => {
-        const refresh = this._refreshingStudioAudio;
-        const link = refresh?.link;
-        if (!link?.isConnected || verifiedOwners.get(link) !== refresh.id
-            || link !== this.resultContent.querySelector('.audio-download')
-            || !this._viewer.blobs.urls.includes(link.href)
-            || this.localStudio.remembered()
-            || (this.localStudio.last && this.localStudio.last !== refresh.id)) {
-          return this.renderError(message);
-        }
-        // Keep the old, verified player. Never substitute bytes from a failed read.
-        const notice = this.resultContent.querySelector('.studio-refresh-error') || document.createElement('p');
-        notice.className = 'studio-refresh-error';
-        notice.setAttribute('role', 'alert');
-        notice.textContent = '恢复失败：' + message + '。本页上次已校验的音频仍可下载，请及时另存。';
-        if (!notice.isConnected) this.resultContent.prepend(notice);
-      },
       onToast: (msg, type) => Utils.showToast(msg, type)
     });
     this.apiStatus.textContent = '本地后台 · 演示数据（零额度）';
@@ -281,36 +261,60 @@ class App {
     return true;
   }
 
-  handleGenerate() {
-    return runWorkbenchGeneration({
-      getState: () => ({
-        modeReady: this.modeReady, backendReady: this.backendReady, directMode: this.directMode,
-        isLegacyBackend: this.mode === WORKBENCH_MODE.LEGACY_BACKEND,
-        cancellingStudio: this._cancellingStudio, isGenerating: this.isGenerating,
-        currentModel: this.currentModel, localStudio: this.localStudio,
-        user: this.user, studioRunner: this.studioRunner
-      }),
-      isModelSupported,
-      getParams: () => this.getParams(),
-      getUploadedImageData: () => this.uploadedImageData,
-      validateGenerationParams,
-      onShowApiKeyModal: () => this.showApiKeyModal(),
-      onShowAuthModal: () => this.showAuthModal(),
-      onSetGenerating: active => { this.isGenerating = active; },
-      withOverlay: action => runWithLoadingOverlay({
+  async handleGenerate() {
+    if (!this.modeReady || (!this.backendReady && !this.directMode) || this._cancellingStudio || this.isGenerating || !isModelSupported(this.currentModel, Boolean(this.localStudio))) return;
+    if (!this.user && !this.localStudio) {
+      if (this.directMode) this.showApiKeyModal();
+      else this.showAuthModal();
+      return;
+    }
+
+    const params = this.getParams();
+    const validation = validateGenerationParams(this.currentModel, params, { uploadedImageData: this.uploadedImageData });
+    if (!validation.valid) { Utils.showToast(validation.message, 'warning'); return; }
+
+    if (this.studioRunner) {
+      await this.studioRunner.start(this.currentModel, params);
+      return;
+    }
+
+    this.isGenerating = true;
+    try {
+      await runWithLoadingOverlay({
         workspaceEl: document.querySelector('.workspace'),
         generateBtn: this.generateBtn,
         utils: Utils,
         progressText: Templates.generationProgress(this.currentModel)
-      }, action),
-      dispatch: options => dispatchModelGeneration({ ...options, directApi: api, legacyBackendApi: backendApi }),
-      onLoadQuota: () => this.loadQuota(),
-      onRenderResult: (result, params) => this.renderResult(result, params),
-      onRenderError: message => this.renderError(message),
-      onRenderQuotaError: error => this._ensureViewer().renderQuotaError(error),
-      onSaveWork: (model, params, result) => backendApi.saveWork(buildSavedWorkPayload(model, params, result, v => api.getMediaUrl(v))),
-      onToast: (msg, type) => Utils.showToast(msg, type)
-    });
+      }, async () => {
+        const outcome = await dispatchModelGeneration({
+          directMode: this.directMode,
+          modelId: this.currentModel,
+          params,
+          directApi: api,
+          legacyBackendApi: backendApi
+        });
+        if (!this.directMode) await this.loadQuota();
+        if (!outcome.succeeded) {
+          this.renderError(outcome.errorMessage);
+          Utils.showToast(outcome.errorMessage, 'error');
+          return;
+        }
+        this.renderResult(outcome.resultData, params);
+        if (!this.directMode && this.user) {
+          try {
+            await backendApi.saveWork(buildSavedWorkPayload(this.currentModel, params, outcome.resultData, v => api.getMediaUrl(v)));
+          } catch (err) { console.error('Failed to save work:', err.message); }
+        }
+        Utils.showToast('生成成功！', 'success');
+      });
+    } catch (error) {
+      const msg = error.message || '生成失败';
+      if (!this.directMode && error.quota) this._ensureViewer().renderQuotaError(error);
+      else this.renderError(msg);
+      Utils.showToast(msg, 'error');
+    } finally {
+      this.isGenerating = false;
+    }
   }
 
   // Delegated session, gallery, config, result, and studio entrypoints (retaining Issue #2 & test contracts)
@@ -340,22 +344,15 @@ class App {
   showEmpty() { this._ensureViewer().showEmpty(); }
   revokeBlobUrls() { this._ensureViewer().revokeBlobUrls(); }
   renderStoredWork(work) { this._ensureViewer().renderStoredWork(work, { localStudio: Boolean(this.localStudio) }); }
-  renderResult(result, params, verifiedAudio) {
-    this._ensureViewer().renderResult(this.currentModel, result, params, { localStudio: Boolean(this.localStudio), verifiedAudio });
+  renderResult(result, params, verifiedAudio, operationId) {
+    this._ensureViewer().renderResult(this.currentModel, result, params, { localStudio: Boolean(this.localStudio), verifiedAudio, operationId });
   }
   renderError(message) { this._ensureViewer().renderError(message); }
   openLightbox(src) { this._ensureViewer().openLightbox(src); }
   closeLightbox() { this._ensureViewer().closeLightbox(); }
 
   updateStudioActions() { this.studioRunner?.updateActions(); }
-  async resumeStudioOperation() {
-    if (!this.studioRunner || this.isGenerating || this._cancellingStudio) return;
-    // Capture the exact displayed instance before a 404 expires its remote handle.
-    const id = !this.localStudio.remembered() && this.localStudio.last;
-    this._refreshingStudioAudio = id && { id, link: this.resultContent.querySelector('.audio-download') };
-    try { await this.studioRunner.resume(); }
-    finally { this._refreshingStudioAudio = null; }
-  }
+  resumeStudioOperation() { return this.studioRunner?.resume(); }
   cancelStudioOperation() { return this.studioRunner?.cancel(); }
 
   sendLyricsToMusic() {

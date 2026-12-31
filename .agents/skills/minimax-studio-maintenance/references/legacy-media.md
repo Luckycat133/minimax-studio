@@ -16,10 +16,11 @@ mock health response or stored key does not prove authenticated backend service.
   provider documentation before changing those contracts; historical reports
   do not establish current model availability.
 
-The root and server dependency manifests exist, but the legacy `server/server.js`
-entrypoint remains absent. The current fixture service (`npm run studio`) returns
+Only the root dependency manifest and lockfile remain. The two shipped services use
+Node built-ins; the removed server manifest is not a missing fixture dependency.
+The legacy `server/server.js` entrypoint remains absent. The current fixture service (`npm run studio`) returns
 `minimax-studio-local` from `/api/health`. Older missing-manifest
-findings in `docs/archive/repository-audit.md` are historical.
+findings in `REPOSITORY_AUDIT.md` are historical.
 
 ## Verify without touching user data
 
