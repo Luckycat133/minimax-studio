@@ -1,8 +1,12 @@
 // Controlled Studio operation polling/cancellation/recovery runner & generation loading-overlay helper.
 
 const _STUDIO_SESSION = typeof computeStudioActionVisibility === 'function'
-  ? { computeStudioActionVisibility, clearExpiredStudioHandle }
+  ? { computeStudioActionVisibility, clearExpiredStudioHandle, dispatchModelGeneration }
   : require('./workbench-session.js');
+
+const _PROVIDER_GALLERY = typeof buildSavedWorkPayload === 'function'
+  ? { buildSavedWorkPayload }
+  : require('./works-gallery.js');
 
 const _STUDIO_MODELS = typeof isModelSupported === 'function'
   ? { isModelSupported }
@@ -23,6 +27,50 @@ async function runWithLoadingOverlay({ workspaceEl, generateBtn, utils, progress
     generateBtn.innerHTML = '<span class="btn-icon">✨</span><span>开始生成</span>';
     if (overlay._cleanup) overlay._cleanup();
     overlay.remove();
+  }
+}
+
+// Explicit Direct and historical authenticated backend generation. The
+// coordinator supplies the originating session check; no provider response may
+// render, refresh quota, or save a work into a replacement account.
+async function runProviderGeneration({
+  directMode, modelId, params, directApi, legacyBackendApi, isCurrent,
+  onSetGenerating, loadQuota, renderResult, renderError, renderQuotaError,
+  workspaceEl, generateBtn, utils, progressText
+}) {
+  onSetGenerating(true);
+  try {
+    await runWithLoadingOverlay({ workspaceEl, generateBtn, utils, progressText }, async () => {
+      const outcome = await _STUDIO_SESSION.dispatchModelGeneration({
+        directMode, modelId, params, directApi, legacyBackendApi
+      });
+      if (!isCurrent()) return;
+      if (!directMode) await loadQuota();
+      if (!isCurrent()) return;
+      if (!outcome.succeeded) {
+        renderError(outcome.errorMessage);
+        utils.showToast(outcome.errorMessage, 'error');
+        return;
+      }
+      renderResult(outcome.resultData, params);
+      if (!directMode) {
+        try {
+          await legacyBackendApi.saveWork(_PROVIDER_GALLERY.buildSavedWorkPayload(
+            modelId, params, outcome.resultData, value => directApi.getMediaUrl(value)));
+        } catch (error) {
+          console.error('Failed to save work:', error.message);
+        }
+      }
+      if (isCurrent()) utils.showToast('生成成功！', 'success');
+    });
+  } catch (error) {
+    if (!isCurrent()) return;
+    const message = error?.message || '生成失败';
+    if (!directMode && error?.quota) renderQuotaError(error);
+    else renderError(message);
+    utils.showToast(message, 'error');
+  } finally {
+    onSetGenerating(false);
   }
 }
 
@@ -176,6 +224,7 @@ class StudioOperationRunner {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     runWithLoadingOverlay,
+    runProviderGeneration,
     StudioOperationRunner
   };
 }

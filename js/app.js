@@ -262,7 +262,7 @@ class App {
   }
 
   async handleGenerate() {
-    if (!this.modeReady || (!this.backendReady && !this.directMode) || this._cancellingStudio || this.isGenerating || !isModelSupported(this.currentModel, Boolean(this.localStudio))) return;
+    if (!this.modeReady || (!this.backendReady && !this.directMode) || this._cancellingStudio || this.isGenerating || this._sessionController?.loggingOut || !isModelSupported(this.currentModel, Boolean(this.localStudio))) return;
     if (!this.user && !this.localStudio) {
       if (this.directMode) this.showApiKeyModal();
       else this.showAuthModal();
@@ -278,43 +278,21 @@ class App {
       return;
     }
 
-    this.isGenerating = true;
-    try {
-      await runWithLoadingOverlay({
-        workspaceEl: document.querySelector('.workspace'),
-        generateBtn: this.generateBtn,
-        utils: Utils,
-        progressText: Templates.generationProgress(this.currentModel)
-      }, async () => {
-        const outcome = await dispatchModelGeneration({
-          directMode: this.directMode,
-          modelId: this.currentModel,
-          params,
-          directApi: api,
-          legacyBackendApi: backendApi
-        });
-        if (!this.directMode) await this.loadQuota();
-        if (!outcome.succeeded) {
-          this.renderError(outcome.errorMessage);
-          Utils.showToast(outcome.errorMessage, 'error');
-          return;
-        }
-        this.renderResult(outcome.resultData, params);
-        if (!this.directMode && this.user) {
-          try {
-            await backendApi.saveWork(buildSavedWorkPayload(this.currentModel, params, outcome.resultData, v => api.getMediaUrl(v)));
-          } catch (err) { console.error('Failed to save work:', err.message); }
-        }
-        Utils.showToast('生成成功！', 'success');
-      });
-    } catch (error) {
-      const msg = error.message || '生成失败';
-      if (!this.directMode && error.quota) this._ensureViewer().renderQuotaError(error);
-      else this.renderError(msg);
-      Utils.showToast(msg, 'error');
-    } finally {
-      this.isGenerating = false;
-    }
+    const mode = this.mode;
+    const user = this.user;
+    return runProviderGeneration({
+      directMode: this.directMode, modelId: this.currentModel, params,
+      directApi: api, legacyBackendApi: backendApi,
+      isCurrent: () => this.mode === mode && this.user === user,
+      onSetGenerating: active => { this.isGenerating = active; },
+      loadQuota: () => this.loadQuota(),
+      renderResult: (result, requestParams) => this.renderResult(result, requestParams),
+      renderError: message => this.renderError(message),
+      renderQuotaError: error => this._ensureViewer().renderQuotaError(error),
+      workspaceEl: document.querySelector('.workspace'),
+      generateBtn: this.generateBtn, utils: Utils,
+      progressText: Templates.generationProgress(this.currentModel)
+    });
   }
 
   // Delegated session, gallery, config, result, and studio entrypoints (retaining Issue #2 & test contracts)

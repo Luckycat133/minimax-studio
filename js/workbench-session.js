@@ -202,6 +202,7 @@ class WorkbenchSessionController {
     this.onToast = onToast;
     this.authMode = 'login';
     this.submitting = false;
+    this.loggingOut = false;
     this.quotaRequest = 0;
   }
 
@@ -309,7 +310,7 @@ class WorkbenchSessionController {
   }
 
   async handleAuthSubmit() {
-    if (this.submitting || !this.legacyMode) return;
+    if (this.submitting || this.loggingOut || !this.legacyMode) return;
     const errorEl = this.doc.getElementById('auth-error');
     const check = validateAuthCredentials({
       authMode: this.authMode,
@@ -378,6 +379,7 @@ class WorkbenchSessionController {
   }
 
   async handleLogout() {
+    if (this.loggingOut) return;
     if (this.isGenerating()) {
       this.onToast?.('请等待当前生成结束', 'info');
       return;
@@ -391,13 +393,24 @@ class WorkbenchSessionController {
       return;
     }
     if (!this.legacyMode) return;
-    await this.getBackendApi().logout();
-    this.setUser(null);
-    this.setQuota(null);
-    this.updateAuthUI(false);
-    this.onClearQuota?.();
-    this.showAuthModal();
-    this.onToast?.('已退出登录', 'info');
+    // Network logout is not instantaneous. Lock before the first await so a
+    // second logout or generation cannot start against a departing account.
+    this.loggingOut = true;
+    const generateBtn = this.getGenerateBtn?.();
+    const wasDisabled = generateBtn?.disabled;
+    if (generateBtn) generateBtn.disabled = true;
+    try {
+      await this.getBackendApi().logout();
+      this.setUser(null);
+      this.setQuota(null);
+      this.updateAuthUI(false);
+      this.onClearQuota?.();
+      this.showAuthModal();
+      this.onToast?.('已退出登录', 'info');
+    } finally {
+      this.loggingOut = false;
+      if (generateBtn) generateBtn.disabled = wasDisabled;
+    }
   }
 }
 

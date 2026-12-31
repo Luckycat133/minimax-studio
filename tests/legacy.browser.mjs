@@ -26,6 +26,7 @@ const works = [
 const calls = [];
 let health = 'html';
 let directReply = 'hex';
+let logoutGate = null;
 const service = { service: 'minimax-studio-backend', status: 'ok' };
 const json = (res, body) => res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
 const data = (res, value) => json(res, { success: true, data: value });
@@ -43,6 +44,11 @@ const server = createServer(async (req, res) => {
   if (pathname === '/api/auth/login') {
     return data(res, { accessToken: 'fixture-login', refreshToken: 'fixture-refresh', user: { username: 'fixture' } });
   }
+  if (pathname === '/api/auth/logout') {
+    if (logoutGate) await logoutGate;
+    return data(res, {});
+  }
+  if (pathname === '/api/generate/image') return data(res, {images:[png]});
   if (pathname === '/api/generate/quota') return data(res, quota);
   if (pathname === '/api/works') return data(res, { works });
   const work = works.find(item => pathname === `/api/works/${item.id}`);
@@ -328,6 +334,39 @@ try {
   assert.deepEqual(await visibleWorkIds(), []);
   assert.match(await page.$eval('#works-list', element => element.textContent), /暂无作品/);
   passed('Gallery reopening refreshes source works under the current filters and an empty collection retains usable controls');
+  // Reproduce the logout-before-generation window with real loopback HTTP.
+  // While logout hangs, the UI and its handler must reject new generation and
+  // duplicate logout, even though the old credential has not cleared yet.
+  await page.click('#works-modal-close');
+  await page.click('[data-model="image"]');
+  await page.type('[data-key="prompt"]','offline logout fixture');
+  let releaseLogout;
+  logoutGate = new Promise(resolve=>{releaseLogout=resolve;});
+  const count = path => calls.filter(call=>call.pathname===path).length;
+  const beforeLogout = count('/api/auth/logout');
+  const beforeGeneration = count('/api/generate/image');
+  try {
+    await page.click('#user-menu-toggle');
+    await page.waitForFunction(() => {
+      const item = document.querySelector('#logout-btn');
+      const rect = item.getBoundingClientRect();
+      return item.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    });
+    await page.click('#logout-btn');
+    for(let i=0;i<100&&count('/api/auth/logout')===beforeLogout;i++) await delay(10);
+    assert.equal(count('/api/auth/logout'),beforeLogout+1);
+    assert.equal(await page.$eval('#generate-btn',button=>button.disabled),true);
+    await page.evaluate(() => Promise.all([app.handleGenerate(),app.handleLogout()]));
+    assert.equal(count('/api/auth/logout'),beforeLogout+1);
+    assert.equal(count('/api/generate/image'),beforeGeneration);
+  } finally {
+    releaseLogout();
+    logoutGate = null;
+  }
+  await page.waitForFunction(()=>document.querySelector('#auth-modal').classList.contains('open') &&
+    !document.querySelector('#generate-btn').disabled);
+  assert.equal(await page.evaluate(()=>app.user),null);
+  passed('real delayed logout blocks duplicate logout and provider generation until sign-in is requested');
   assert.deepEqual(report.pageErrors, []);
   assert.deepEqual(report.unexpectedRequests, []);
   report.passed = true;
